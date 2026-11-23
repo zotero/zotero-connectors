@@ -256,6 +256,8 @@ if (isTopWindow) {
 			border: "none",
 			padding: "none",
 			margin: "initial",
+			// Keep the frame transparent on pages with a dark color scheme
+			colorScheme: 'light',
 			zIndex: 2147483647,
 			display: 'none',
 			// frame becomes scrollable if the user zooms in (wcag 1.4.10), or half of it will be inaccessible

@@ -87,7 +87,9 @@ if (isTopWindow) {
 			height: '100%',
 			border: "none",
 			display: "none",
-			zIndex: 2147483647
+			zIndex: 2147483647,
+			// Keep the frame transparent on pages with a dark color scheme
+			colorScheme: 'light'
 		});
 		iframe = zoteroFrame.frame;
 		setTimeout(() => deferred.reject(new Error('Timed out while injecting modal prompt')), 800);

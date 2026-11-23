@@ -119,7 +119,7 @@ button:active {
 	padding-inline-start: 5px;
 }
 .ProgressWindow-autocompleteOption.active {
-	background-color: var(--theme-selection-background, #0a84ff);
+	background-color: #4072e5;
 	color: white;
 }
 
@@ -152,7 +152,7 @@ button:active {
 }
 /* show outline on the X button when a tag is active, since Space on it will remove the tag */
 .ProgressWindow-tagsRow:focus-visible .ProgressWindow-selectedTag.active .ProgressWindow-removeTag {
-	outline: 1px solid #0a84ff;
+	outline: 1px solid #4072e5;
 }
 
 .ProgressWindow-tagLabel {
@@ -340,7 +340,7 @@ button:active {
 
 .tree .tree-node.focused {
 	color: white;
-	background-color: var(--theme-selection-background, #0a84ff);
+	background-color: #4072e5;
 }
 
 .tree-node.focused .arrow svg {

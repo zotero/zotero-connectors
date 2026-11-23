@@ -350,13 +350,15 @@ button:active {
 }
 
 .arrow svg {
-	fill: var(--theme-splitter-color, #9B9B9B);
+	fill: #0000008c;
 	transition: transform 0.125s ease;
-	width: 10px;
-	margin-right: 5px;
+	width: 8px;
+	height: 8px;
+	margin-left: 1px;
+	margin-right: 6px;
 	transform: rotate(-90deg);
 	vertical-align: middle;
-	margin-top: -3px;
+	margin-top: -2px;
 }
 
 html[dir="rtl"] .arrow svg,

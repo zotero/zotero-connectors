@@ -669,7 +669,6 @@ let PageSaving = {
 	async onUpdateSession(data) {
 		// This is broadcast to every injected frame, but belongs to one save.
 		if (!data.sessionID || data.sessionID !== this.sessionDetails.id) return;
-		this.sessionDetails.target = data.target;
 		await Zotero.Connector.callMethod(
 			"updateSession",
 			{
@@ -705,7 +704,10 @@ let PageSaving = {
 	},
 
 	onTargetChanged(data) {
-		if (data.sessionID != this.sessionDetails.id) return;
+		if (data.sessionID !== this.sessionDetails.id) return;
+		// The duplicate lookup needs the latest selection even before the client session exists.
+		if (data.revision <= (this.sessionDetails.targetRevision || 0)) return;
+		this.sessionDetails.targetRevision = data.revision;
 		this.sessionDetails.target = data.target;
 	}
 }

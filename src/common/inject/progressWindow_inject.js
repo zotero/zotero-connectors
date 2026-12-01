@@ -51,6 +51,7 @@ if (isTopWindow) {
 	window.Zotero.progressWindowReady = frameReadyDeferred.promise;
 	
 	var currentSession = {};
+	var targetRevision = 0;
 	var createdSessions = new Set();
 
 	function setSession(id) {
@@ -302,41 +303,47 @@ if (isTopWindow) {
 			// If we're making changes, don't close the popup and keep delaying syncs
 			stopCloseTimer();
 			blurred = false;
+			// Order edits by receipt, not by when the saving frame replies.
+			const edit = session.pending = { data, ready: false };
 			await Zotero.Messaging.sendMessage(
 				"progressWindow.targetChanged",
 				{
 					sessionID: session.id,
+					revision: ++targetRevision,
 					target: data.target.id
 				},
 				null,
 				null // Null frameId - broadcast
 			);
-			
-			// If the session isn't yet registered or a session update is in progress,
-			// store the data to run after, overwriting any already-queued data
-			if (session !== currentSession) return;
-			if (!createdSessions.has(session.id) || session.updating) {
-				session.pending = data;
-				return;
-			}
+
+			if (session !== currentSession || session.pending !== edit) return;
+			edit.ready = true;
+			return flushSessionUpdates(session);
+		};
+
+		async function flushSessionUpdates(session) {
+			if (session.updating || !createdSessions.has(session.id)) return;
 			session.updating = true;
-			
 			try {
-				// Handled by the injected script in the frame that's saving, which may be a
-				// child frame, so broadcast to every frame
-				await Zotero.Messaging.sendMessage(
-					"updateSession",
-					{
-						sessionID: session.id,
-						target: data.target.id,
-						tags: data.tags,
-						note: data.note.replace(/\n/g, "<br>"), // replace newlines with <br> for note-editor
-						resaveAttachments: !lastSuccessfulTarget.filesEditable && data.target.filesEditable,
-						removeAttachments: lastSuccessfulTarget.filesEditable && !data.target.filesEditable
-					},
-					null,
-					null // Null frameId - broadcast
-				);
+				while (session === currentSession && session.pending?.ready) {
+					const { data } = session.pending;
+					session.pending = null;
+					// The saving frame may be a child frame, so broadcast to every frame.
+					await Zotero.Messaging.sendMessage(
+						"updateSession",
+						{
+							sessionID: session.id,
+							target: data.target.id,
+							tags: data.tags,
+							note: data.note.replace(/\n/g, "<br>"),
+							resaveAttachments: !lastSuccessfulTarget.filesEditable && data.target.filesEditable,
+							removeAttachments: lastSuccessfulTarget.filesEditable && !data.target.filesEditable
+						},
+						null,
+						null
+					);
+					if (session === currentSession) lastSuccessfulTarget = data.target;
+				}
 			}
 			// Collapse popup on error
 			catch (e) {
@@ -346,26 +353,14 @@ if (isTopWindow) {
 			finally {
 				session.updating = false;
 			}
-			
-			if (session !== currentSession) return;
-			if (session.pending) {
-				data = session.pending;
-				session.pending = null;
-				return handleUpdated(data);
-			}
-			
-			// Keep track of last successful target to show on reopen and failure
-			lastSuccessfulTarget = data.target;
-		};
+		}
 		
 		// Once a session is created in the client, send any queued session data
 		Zotero.Messaging.addMessageListener('progressWindow.sessionCreated', async function (args) {
 			var sessionID = args.sessionID;
 			createdSessions.add(sessionID);
-			if (sessionID === currentSession.id && currentSession.pending) {
-				let data = currentSession.pending;
-				currentSession.pending = null;
-				return handleUpdated(data);
+			if (sessionID === currentSession.id) {
+				return flushSessionUpdates(currentSession);
 			}
 		});
 		

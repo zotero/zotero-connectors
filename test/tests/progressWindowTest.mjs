@@ -133,6 +133,64 @@ describe("ProgressWindow", function () {
 			}
 		});
 
+		for (const [scenario, sessionCreated, message, delayDelivery] of [
+			['late target reply before session creation', false, 'progressWindow.targetChanged', false],
+			['late target reply after session creation', true, 'progressWindow.targetChanged', false],
+			['late target delivery before session creation', false, 'progressWindow.targetChanged', true],
+			['previous client update still in flight', true, 'updateSession', false]
+		]) {
+			it(`keeps the latest edit: ${scenario}`, async function () {
+				const restore = await stubConnectorCallMethod({
+					getSelectedCollection: { response: selectedCollectionResponse },
+					updateSession: { response: {} }
+				});
+				try {
+					const target = await tab.run(async function (sessionCreated, message, delayDelivery) {
+						const send = Zotero.Messaging.sendMessage.bind(Zotero.Messaging);
+						const create = () => send('progressWindow.sessionCreated', { sessionID: 'save' });
+						const edit = id => send('progressWindowIframe.updated', {
+							target: { id, filesEditable: true }, tags: [id], note: id
+						});
+						Zotero.PageSaving.sessionDetails.id = 'save';
+						await send('progressWindow.show', ['save']);
+						if (sessionCreated) await create();
+						const sent = Zotero.Promise.defer();
+						const resume = Zotero.Promise.defer();
+						const stub = sinon.stub(Zotero.Messaging, 'sendMessage').callsFake(async (...args) => {
+							if (args[0] !== message || args[1].target !== 'C2') {
+								return send(...args);
+							}
+							if (!delayDelivery) await send(...args);
+							sent.resolve();
+							await resume.promise;
+							if (delayDelivery) return send(...args);
+						});
+						try {
+							const first = edit('C2');
+							await sent.promise;
+							await edit('L1');
+							resume.resolve();
+							await first;
+							const target = Zotero.PageSaving.sessionDetails.target;
+							if (!sessionCreated) await create();
+							return target;
+						}
+						finally {
+							resume.resolve();
+							stub.restore();
+						}
+					}, sessionCreated, message, delayDelivery);
+					assert.equal(target, 'L1', 'duplicate lookup uses the latest target');
+					const updates = await background(() => Zotero.Connector.callMethod.args
+						.filter(([method]) => method === 'updateSession').map(([, data]) => data));
+					assert.deepEqual(updates.at(-1), { sessionID: 'save', target: 'L1', tags: ['L1'], note: 'L1' });
+				}
+				finally {
+					await restore();
+				}
+			});
+		}
+
 		it('ignores messages for an earlier save after the next session opens', async function () {
 			let restore = await stubConnectorCallMethod({
 				getSelectedCollection: { response: selectedCollectionResponse },

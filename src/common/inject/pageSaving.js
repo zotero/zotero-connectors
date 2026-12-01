@@ -163,7 +163,7 @@ let PageSaving = {
 			if (items[0].notes) {
 				items[0].notes.push({note: saveOptions.note})
 			} else {
-				items[0].notes = {note: saveOptions.note};
+				items[0].notes = [{note: saveOptions.note}];
 			}
 		}
 		return items;

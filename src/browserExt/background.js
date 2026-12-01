@@ -790,7 +790,7 @@ Zotero.Connector_Browser = new function() {
 				tab,
 				0,
 				{
-					note: '<blockquote>' + info.selectionText + '</blockquote>'
+					note: '<blockquote>' + Zotero.Utilities.htmlSpecialChars(info.selectionText) + '</blockquote>'
 				}
 			);
 		},

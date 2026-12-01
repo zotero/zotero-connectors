@@ -83,6 +83,86 @@ describe("ProgressWindow", function () {
 	});
 	
 	describe("Target selector", function () {
+		it('discards an in-flight target edit when the save is cancelled', async function () {
+			let restore = await stubConnectorCallMethod({
+				getSelectedCollection: { response: selectedCollectionResponse },
+				updateSession: { response: {} }
+			});
+			try {
+				await tab.run(async function () {
+					const send = Zotero.Messaging.sendMessage.bind(Zotero.Messaging);
+					const sent = Zotero.Promise.defer();
+					const resume = Zotero.Promise.defer();
+					const edit = id => send('progressWindowIframe.updated', {
+						target: { id, filesEditable: true }, tags: [], note: ''
+					});
+					Zotero.PageSaving.sessionDetails.id = 'first';
+					await send('progressWindow.show', ['first']);
+					// Deliver the broadcast but hold its reply until cancellation is processed.
+					const stub = sinon.stub(Zotero.Messaging, 'sendMessage').callsFake(async (...args) => {
+						const result = await send(...args);
+						if (args[0] === 'progressWindow.targetChanged') {
+							sent.resolve();
+							await resume.promise;
+						}
+						return result;
+					});
+					try {
+						const pending = edit('C2');
+						await sent.promise;
+						await send('progressWindow.clearPendingSessionUpdate', { sessionID: 'first' });
+						resume.resolve();
+						await pending;
+					}
+					finally {
+						resume.resolve();
+						stub.restore();
+					}
+					Zotero.PageSaving.sessionDetails.id = 'second';
+					await send('progressWindow.show', ['second']);
+					await send('progressWindow.sessionCreated', { sessionID: 'second' });
+					await edit('L1');
+				});
+				const updates = await background(() => Zotero.Connector.callMethod.args
+					.filter(([method]) => method === 'updateSession')
+					.map(([, data]) => [data.sessionID, data.target]));
+				assert.deepEqual(updates, [['second', 'L1']]);
+			}
+			finally {
+				await restore();
+			}
+		});
+
+		it('ignores messages for an earlier save after the next session opens', async function () {
+			let restore = await stubConnectorCallMethod({
+				getSelectedCollection: { response: selectedCollectionResponse },
+				updateSession: { response: {} }
+			});
+			try {
+				const visible = await tab.run(async function () {
+					const send = Zotero.Messaging.sendMessage.bind(Zotero.Messaging);
+					Zotero.PageSaving.sessionDetails.id = 'second';
+					await send('progressWindow.show', ['second']);
+					await send('progressWindowIframe.updated', {
+						target: { id: 'C2', filesEditable: true }, tags: [], note: ''
+					});
+					await send('progressWindow.clearPendingSessionUpdate', { sessionID: 'first' });
+					await send('progressWindow.close', { sessionID: 'first' });
+					await send('updateSession', { sessionID: 'first', target: 'L1', tags: [], note: '' }, null, null);
+					await send('progressWindow.sessionCreated', { sessionID: 'second' });
+					return (await Zotero.progressWindowReady).getBoundingClientRect().width > 0;
+				});
+				const updates = await background(() => Zotero.Connector.callMethod.args
+					.filter(([method]) => method === 'updateSession')
+					.map(([, data]) => [data.sessionID, data.target]));
+				assert.isTrue(visible);
+				assert.deepEqual(updates, [['second', 'C2']]);
+			}
+			finally {
+				await restore();
+			}
+		});
+
 		// The popup runs in an extension frame and the session is updated by the injected script
 		// that's saving, and messages take a different route between the two in Safari
 		for (let isSafari of [false, true]) {

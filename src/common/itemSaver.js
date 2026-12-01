@@ -178,7 +178,7 @@ ItemSaver.prototype = {
 			Zotero.Messaging.sendMessage("progressWindow.clearPendingSessionUpdate", {
 				sessionID: this._sessionID
 			});
-			Zotero.Messaging.sendMessage("progressWindow.close", null);
+			Zotero.Messaging.sendMessage("progressWindow.close", { sessionID: this._sessionID });
 			let e = new Error("Save cancelled after existing item warning");
 			e.zoteroSaveCancelled = true;
 			throw e;

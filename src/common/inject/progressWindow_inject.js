@@ -50,10 +50,12 @@ if (isTopWindow) {
 	var closeTimeoutID;
 	window.Zotero.progressWindowReady = frameReadyDeferred.promise;
 	
-	var currentSessionID;
+	var currentSession = {};
 	var createdSessions = new Set();
-	var updatingSession;
-	var nextSessionUpdateData;
+
+	function setSession(id) {
+		if (currentSession.id !== id) currentSession = { id };
+	}
 	
 	var isReadOnly = false;
 	var isFilesEditable = false;
@@ -295,13 +297,15 @@ if (isTopWindow) {
 		
 		// Update the client or API with changes
 		var handleUpdated = async function (data) {
+			const session = currentSession;
+			if (session.cancelled) return;
 			// If we're making changes, don't close the popup and keep delaying syncs
 			stopCloseTimer();
 			blurred = false;
 			await Zotero.Messaging.sendMessage(
 				"progressWindow.targetChanged",
 				{
-					sessionID: currentSessionID,
+					sessionID: session.id,
 					target: data.target.id
 				},
 				null,
@@ -310,11 +314,12 @@ if (isTopWindow) {
 			
 			// If the session isn't yet registered or a session update is in progress,
 			// store the data to run after, overwriting any already-queued data
-			if (!createdSessions.has(currentSessionID) || updatingSession) {
-				nextSessionUpdateData = data;
+			if (session !== currentSession) return;
+			if (!createdSessions.has(session.id) || session.updating) {
+				session.pending = data;
 				return;
 			}
-			updatingSession = true;
+			session.updating = true;
 			
 			try {
 				// Handled by the injected script in the frame that's saving, which may be a
@@ -322,6 +327,7 @@ if (isTopWindow) {
 				await Zotero.Messaging.sendMessage(
 					"updateSession",
 					{
+						sessionID: session.id,
 						target: data.target.id,
 						tags: data.tags,
 						note: data.note.replace(/\n/g, "<br>"), // replace newlines with <br> for note-editor
@@ -334,16 +340,17 @@ if (isTopWindow) {
 			}
 			// Collapse popup on error
 			catch (e) {
-				makeReadOnly();
+				if (session === currentSession) makeReadOnly();
 				throw e;
 			}
 			finally {
-				updatingSession = false;
+				session.updating = false;
 			}
 			
-			if (nextSessionUpdateData) {
-				data = nextSessionUpdateData;
-				nextSessionUpdateData = null;
+			if (session !== currentSession) return;
+			if (session.pending) {
+				data = session.pending;
+				session.pending = null;
 				return handleUpdated(data);
 			}
 			
@@ -355,10 +362,10 @@ if (isTopWindow) {
 		Zotero.Messaging.addMessageListener('progressWindow.sessionCreated', async function (args) {
 			var sessionID = args.sessionID;
 			createdSessions.add(sessionID);
-			if (nextSessionUpdateData) {
-				let data = nextSessionUpdateData;
-				nextSessionUpdateData = null;
-				return handleUpdated(data)
+			if (sessionID === currentSession.id && currentSession.pending) {
+				let data = currentSession.pending;
+				currentSession.pending = null;
+				return handleUpdated(data);
 			}
 		});
 		
@@ -441,9 +448,9 @@ if (isTopWindow) {
 		}
 		
 		// Reopening existing popup
-		if (currentSessionID) {
+		if (currentSession.id) {
 			// If session has changed, reset state before reopening
-			if (currentSessionID != sessionID) {
+			if (currentSession.id !== sessionID) {
 				resetFrame();
 				// Disable closing on mouseleave until save finishes. (This is disabled initially
 				// but is enabled when a save finishes, so we have to redisable it for a new session.)
@@ -451,7 +458,7 @@ if (isTopWindow) {
 				lastSuccessfulTarget = null;
 			}
 		}
-		currentSessionID = sessionID;
+		setSession(sessionID);
 		
 		await showFrame();
 		
@@ -475,12 +482,13 @@ if (isTopWindow) {
 	 */
 	Zotero.Messaging.addMessageListener("progressWindow.itemProgress", (data) => {
 		// Skip progress updates for a previous session
-		if (data.sessionID && data.sessionID != currentSessionID) return;
+		if (data.sessionID && data.sessionID !== currentSession.id) return;
 		// Keep progress window open as long as we're receiving updates
 		addEvent("updateProgress", [data.id, data]);
 	});
 	
-	Zotero.Messaging.addMessageListener("progressWindow.close", function () {
+	Zotero.Messaging.addMessageListener("progressWindow.close", function (data) {
+		if (data?.sessionID && data.sessionID !== currentSession.id) return;
 		// Mark frame as hidden so that if this is called after a progressWindow.show but before
 		// the popup has been initialized (e.g., when displaying the Select Items dialog) it's
 		// not made visible
@@ -490,14 +498,13 @@ if (isTopWindow) {
 	});
 
 	Zotero.Messaging.addMessageListener("progressWindow.clearPendingSessionUpdate", function (args) {
-		if (!args?.sessionID || args.sessionID == currentSessionID) {
-			nextSessionUpdateData = null;
+		if (args?.sessionID && args.sessionID === currentSession.id) {
+			// Invalidate both queued edits and handlers still awaiting a broadcast reply.
+			currentSession = { id: currentSession.id, cancelled: true };
 		}
 	});
-	
-	Zotero.Messaging.addMessageListener("progressWindow.setSession", function (sessionID) {
-		currentSessionID = sessionID;
-	});
+
+	Zotero.Messaging.addMessageListener("progressWindow.setSession", setSession);
 
 	Zotero.Messaging.addMessageListener("progressWindow.reopen", function () {
 		showFrame();

@@ -600,10 +600,8 @@ let PageSaving = {
 			return items;
 		} catch (e) {
 			if (e.zoteroSaveCancelled) {
-				Zotero.Messaging.sendMessage("progressWindow.clearPendingSessionUpdate", {
-					sessionID: this.sessionDetails.id
-				});
-				this._clearSession();
+				Zotero.Messaging.sendMessage("progressWindow.clearPendingSessionUpdate", { sessionID });
+				if (this.sessionDetails.id === sessionID) this._clearSession();
 				return;
 			}
 			Zotero.logError(e);
@@ -661,17 +659,16 @@ let PageSaving = {
 	/**
 	 * Updates the session with the given data.
 	 * @param {Object} data - The data to update the session with.
-	 * @param {String} data.targetId - The target ID
+	 * @param {String} data.sessionID - The session that owns the edit
+	 * @param {String} data.target - The target ID
 	 * @param {Boolean} data.resaveAttachments - Whether attachments should be resaved
 	 * @param {Boolean} data.removeAttachments - Whether attachments should be removed
 	 * @param {String[]} data.tags - A list of tags
 	 * @param {String[]} data.note - A child note to add to the items
 	 */
 	async onUpdateSession(data) {
-		// This message is received in every frame from the progress window
-		// iframe due to how messaging is set up, and we need to ignore it
-		// on all but the frame that has sessionDetails.id - is translating.
-		if (!this.sessionDetails.id) return;
+		// This is broadcast to every injected frame, but belongs to one save.
+		if (!data.sessionID || data.sessionID !== this.sessionDetails.id) return;
 		this.sessionDetails.target = data.target;
 		await Zotero.Connector.callMethod(
 			"updateSession",
@@ -683,6 +680,7 @@ let PageSaving = {
 			}
 		);
 
+		if (data.sessionID !== this.sessionDetails.id) return;
 		if (data.resaveAttachments && this.sessionDetails.itemSaver) {
 			Zotero.Messaging.sendMessage("progressWindow.show", [this.sessionDetails.id]);
 			await this.sessionDetails.itemSaver.saveAttachmentsToZotero(

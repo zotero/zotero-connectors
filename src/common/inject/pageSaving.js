@@ -29,14 +29,20 @@ const SITE_ACCESS_LIMIT_TRANSLATORS = new Set([
 	"57a00950-f0d1-4b41-b6ba-44ff0fc30289" // GoogleScholar
 ]);
 
+const CONTENT_TYPE_TO_ICON_NAME = {
+	"application/pdf": "attachment-pdf",
+	"application/epub+zip": "attachment-epub"
+}
 function determineAttachmentIcon(attachment) {
 	if(attachment.linkMode === "linked_url") {
 		return Zotero.ItemTypes.getImageSrc("attachment-web-link");
 	}
 	var contentType = attachment.contentType || attachment.mimeType;
-	return Zotero.ItemTypes.getImageSrc(
-		contentType === "application/pdf" ? "attachment-pdf" : "attachment-snapshot"
-	);
+	let iconName = "attachment-snapshot";
+	if (contentType in CONTENT_TYPE_TO_ICON_NAME) {
+		iconName = CONTENT_TYPE_TO_ICON_NAME[contentType];
+	}
+	return Zotero.ItemTypes.getImageSrc(iconName);
 }
 
 function determineAttachmentType(attachment) {
@@ -54,37 +60,30 @@ function determineAttachmentType(attachment) {
 let PageSaving = {
 	sessionDetails: {},
 	translators: [],
-	
-	/**
-	 * @param itemType
-	 * @returns {Promise<Zotero.Translate.Web>}
-	 * @private
-	 */
-	async _initTranslate(itemType=null) {
-		let translate;
-		if (Zotero.isManifestV3) {
+	_detectionObservers: [],
+
+	_setDetectionObservers(observerConfigs) {
+		let onMutation = () => {
+			this._disconnectDetectionObservers();
+			this.onPageLoad(true);
+		};
+		for (let { selector, options } of observerConfigs) {
 			try {
-				translate = await Zotero.VirtualOffscreenTranslate.create();
-			} catch (e) {
-				Zotero.logError(new Error(`Inject: Initializing translate failed at ${document.location.href}`));
+				let node = selector === null ? document : document.querySelector(selector);
+				if (!node) continue;
+				let observer = new MutationObserver(onMutation);
+				observer.observe(node, options);
+				this._detectionObservers.push(observer);
+			}
+			catch (e) {
 				Zotero.logError(e);
-				throw e;
 			}
 		}
-		else {
-			translate = new Zotero.Translate.Web();
-		}
-		translate.setHandler('pageModified', () => {
-			Zotero.Messaging.sendMessage("pageModified", true);
-		});
-		// Async in MV3
-		if (Zotero.isManifestV3) {
-			await translate.setDocument(document, itemType === 'multiple');
-		}
-		else {
-			translate.setDocument(document);
-		}
-		return translate;
+	},
+
+	_disconnectDetectionObservers() {
+		for (let observer of this._detectionObservers) observer.disconnect();
+		this._detectionObservers = [];
 	},
 
 	/**
@@ -110,9 +109,10 @@ let PageSaving = {
 				}
 			}
 
-			let translate = await this._initTranslate();
-			let translators = await Zotero.TranslateWeb.detect({ translate });
+			this._disconnectDetectionObservers();
+			let { translators, observers } = await Zotero.RemoteTranslate.detect({ document });
 			this.translators = translators;
+			this._setDetectionObservers(observers);
 			Zotero.Connector_Browser.onTranslators(translators, instanceID, document.contentType);
 		} catch (e) {
 			Zotero.logError(e);
@@ -262,7 +262,7 @@ let PageSaving = {
 							{
 								sessionID,
 								id: null,
-								iconSrc: Zotero.getExtensionURL("images/treeitem-note.png"),
+								iconSrc: Zotero.ItemTypes.getImageSrc("note"),
 								title: Zotero.Utilities.cleanTags(note.note),
 								parentItem: item.id,
 								progress: 100,
@@ -274,21 +274,22 @@ let PageSaving = {
 			}
 		}
 
-		let translate = await this._initTranslate(translators[0].itemType);
-		let options = { translate, translators: translators.slice(), onSelect, onItemSaving, onTranslatorFallback };
+		let options = {
+			document,
+			translators: translators.slice(),
+			onSelect,
+			onItemSaving,
+			onTranslatorFallback
+		};
 		try {
-			var { items, proxy } = await Zotero.TranslateWeb.translate(options);
+			var { items, proxy } = await Zotero.RemoteTranslate.translate(options);
 		} catch (e) {
 			if (translators[0].itemType != 'multiple' && fallbackOnFailure) {
-				Zotero.Messaging.sendMessage("progressWindow.error", ['fallback', this.translators.at(-1).label, "Save as Webpage"]);
+				Zotero.Messaging.sendMessage("progressWindow.error", ['fallback', this.translators.at(-1).label, Zotero.getString('progressWindow_saveAsWebpage')]);
 				Zotero.debug(`Saving with ${translators[0].label} failed. Falling back to saving as webpage`);
 				return this.saveAsWebpage({ snapshot: true });
 			}
 			throw e;
-		}
-		if (Zotero.isManifestV3) {
-			proxy = await translate.getProxy();
-			if (proxy) proxy = new Zotero.Proxy(proxy);
 		}
 		items = this._processNote(items);
 		this.sessionDetails.items = items;
@@ -403,7 +404,7 @@ let PageSaving = {
 				sessionID: data.sessionID,
 				id: 2,
 				iconSrc: Zotero.ItemTypes.getImageSrc("attachment-snapshot"),
-				title: "Snapshot",
+				title: Zotero.getString('itemType_snapshot'),
 				parentItem: 1,
 				parentKey: item.key,
 				progress: 0,
@@ -416,23 +417,29 @@ let PageSaving = {
 
 			Zotero.Messaging.sendMessage("progressWindow.itemProgress", snapshotItem);
 
-			const snapshotContent = await Zotero.SingleFile.retrievePageData();
+			try {
+				const snapshotContent = await Zotero.SingleFile.retrievePageData();
 
-			if (toServer) {
-				snapshotItem.data = snapshotContent;
-				await Zotero.ItemSaver.saveAttachmentToServer(snapshotItem);
-			}
-			else {
-				data.snapshotContent = snapshotContent;
-				await Zotero.Connector.saveSingleFile({
-						method: "saveSingleFile",
-						headers: {"Content-Type": "application/json"}
-					},
-					data
-				);
-			}
+				if (toServer) {
+					snapshotItem.data = snapshotContent;
+					await Zotero.ItemSaver.saveAttachmentToServer(snapshotItem);
+				}
+				else {
+					data.snapshotContent = snapshotContent;
+					await Zotero.Connector.saveSingleFile({
+							method: "saveSingleFile",
+							headers: {"Content-Type": "application/json"}
+						},
+						data
+					);
+				}
 
-			Zotero.Messaging.sendMessage("progressWindow.itemProgress", { ...snapshotItem, progress: 100 });
+				Zotero.Messaging.sendMessage("progressWindow.itemProgress", { ...snapshotItem, progress: 100 });
+			}
+			catch (e) {
+				Zotero.logError(e);
+				Zotero.Messaging.sendMessage("progressWindow.itemProgress", { ...snapshotItem, progress: false });
+			}
 		}
 	},
 
@@ -443,17 +450,27 @@ let PageSaving = {
 			title = new URL(document.location.href).pathname.split('/').pop();
 		}
 		let itemType = "webpage";
+		// Match the Zotero client's attachment icons
+		let icon = "document";
 		if (document.contentType === 'application/pdf') {
 			itemType = "pdf"
+			icon = "attachment-pdf";
 		}
 		else if (document.contentType === 'application/epub+zip') {
 			itemType = "epub";
+			icon = "attachment-epub";
+		}
+		else if (document.contentType.startsWith('image/')) {
+			icon = "attachment-image";
+		}
+		else if (document.contentType.startsWith('video/')) {
+			icon = "attachment-video";
 		}
 
 		let progressItem = {
 			sessionID,
 			id: 1,
-			iconSrc: Zotero.ItemTypes.getImageSrc(`attachment-${itemType}`),
+			iconSrc: Zotero.ItemTypes.getImageSrc(icon),
 			title,
 			progress: 0,
 			// TODO passed to ProgressWindow for accessibility messages. Needs to be updated there
@@ -633,6 +650,7 @@ let PageSaving = {
 		
 		// In some cases, we just reopen the popup instead of saving again
 		if (this._shouldReopenProgressWindow(translatorID, options)) {
+			Zotero.debug(`PageSaving.onSaveAsWebpage: Reopening popup`);
 			return Zotero.Messaging.sendMessage("progressWindow.show", [this.sessionDetails.id]);
 		}
 		

@@ -27,7 +27,7 @@
 
 const path = require('path');
 const replaceBrowser = require('./scripts/replace_browser');
-const exec = require('child_process').exec;
+const spawn = require('child_process').spawn;
 const through = require('through2');
 const gulp = require('gulp');
 const plumber = require('gulp-plumber');
@@ -49,7 +49,6 @@ var injectInclude = [
 	'zotero.js',
 	'translate/promise.js',
 	'utilities/date.js',
-	'utilities/openurl.js',
 	'utilities/xregexp-all.js',
 	'utilities/xregexp-unicode-zotero.js',
 	'utilities/resource/zoteroTypeSchemaData.js',
@@ -60,18 +59,8 @@ var injectInclude = [
 	'proxy.js',
 	'translate/debug.js',
 	'utilities/schema.js',
-	'translate/rdf/init.js',
-	'translate/rdf/uri.js',
-	'translate/rdf/term.js',
-	'translate/rdf/identity.js',
-	'translate/rdf/rdfparser.js',
-	'translate/translation/translate.js',
-	'translate/translation/translate_item.js',
 	'translate/translator.js',
-	'translate/utilities_translate.js',
 	'inject/http.js',
-	'inject/sandboxManager.js',
-	'translateWeb.js',
 	'itemSaver.js',
 	'inject/pageSaving.js',
 	'integration/connectorIntegration.js',
@@ -96,22 +85,18 @@ if (argv.p) {
 		'tools/testTranslators/translatorTester_inject.js'
 	];
 }
-var injectIncludeFirefox = ['browser-polyfill.js'].concat(
+var injectIncludeSafari = ['reinjectGuard.js', 'browser-polyfill.js'].concat(
 	injectInclude,
 	['api.js'],
-	injectIncludeLast);
-
-var injectIncludeSafari = ['browser-polyfill.js'].concat(
-	injectInclude,
-	['api.js'],
+	['inject/remoteTranslate.js'],
 	['frameMessaging.js'],
 	['historyMonitor.js'],
 	injectIncludeLast);
 	
-var injectIncludeManifestV3 = ['browser-polyfill.js'].concat(
+var injectIncludeBrowserExt = ['browser-polyfill.js'].concat(
 	injectInclude,
 	['api.js'],
-	['inject/virtualOffscreenTranslate.js'],
+	['inject/remoteTranslate.js'],
 	injectIncludeLast);
 
 var backgroundInclude = [
@@ -155,34 +140,47 @@ if (!argv.p) {
 		'tools/testTranslators/translatorTester_background.js',
 		'lib/sinon.js');
 		
-	injectIncludeManifestV3.push('test/testInject.js');
+	injectIncludeBrowserExt.push('test/testInject.js');
 }
-var backgroundIncludeBrowserExt = ['browser-polyfill.js'].concat(backgroundInclude, [
+var backgroundIncludeBrowserExt = backgroundInclude.concat([
+	'hostPermissions.js',
 	'webRequestIntercept.js',
 	'contentTypeHandler.js',
 	'saveWithoutProgressWindow.js',
 	'messagingGeneric.js',
 	'browserAttachmentMonitor/browserAttachmentMonitor.js',
-	'offscreen/offscreenFunctionOverrides.js', 'background/offscreenManager.js',
+	'translateHost/translateHostFunctionOverrides.js',
+	'translateHost/translateHostFrameManager.js',
 ]);
+var backgroundIncludeManifestV3 = ['browser-polyfill.js'].concat(backgroundIncludeBrowserExt, ['background/offscreenManager.js']);
+var backgroundIncludeManifestV2 = backgroundIncludeBrowserExt.concat(['zoteroFrame.js']);
 
-function reloadChromeExtensionsTab(cb) {
-	console.log("Reloading Chrome extensions tab");
-
-
-	exec('chrome-cli list tabs', function (err, stdout) {
-		if (err) cb(err);
-
-		var extensionsTabMatches = stdout.match(/\[\d{1,5}:(\d{1,5})\] Extensions/);
-		if (extensionsTabMatches) {
-			var extensionsTabID = extensionsTabMatches[1];
-
-			exec('chrome-cli reload -t ' + extensionsTabID)
+var reloadChromiumTimeout;
+var chromiumReloadProcess;
+function reloadChromiumExtension() {
+	clearTimeout(reloadChromiumTimeout);
+	reloadChromiumTimeout = setTimeout(function () {
+		if (!chromiumReloadProcess) {
+			chromiumReloadProcess = spawn(
+				path.join(__dirname, 'scripts/reload-chromium-extension'),
+				['--persistent'],
+				{ stdio: ['pipe', 'inherit', 'inherit'] }
+			);
+			chromiumReloadProcess.on('error', function (error) {
+				console.error(`Failed to start Chromium extension reloader: ${error.message}`);
+			});
+			chromiumReloadProcess.stdin.on('error', function (error) {
+				if (error.code !== 'EPIPE') {
+					console.error(`Failed to request Chromium extension reload: ${error.message}`);
+				}
+			});
+			chromiumReloadProcess.on('close', function (code) {
+				chromiumReloadProcess = null;
+				if (code) console.error(`Chromium extension reloader exited with code ${code}`);
+			});
 		}
-		else {
-			exec('chrome-cli open chrome://extensions && chrome-cli reload')
-		}
-	});
+		chromiumReloadProcess.stdin.write('\n');
+	}, 250);
 }
 
 function replaceScriptsHTML(string, match, scripts) {
@@ -291,7 +289,8 @@ function processFile() {
 			case 'preferences.html':
 			case 'progressWindow.html':
 			case 'modalPrompt.html':
-			case 'offscreenSandbox.html':
+			case 'translateHost.html':
+			case 'offscreen.html':
 				file.contents = Buffer.from(file.contents.toString()
 					.replace(/<!--BEGIN DEBUG-->([\s\S]*?)<!--END DEBUG-->/g, argv.p ? '' : '$1'));
 				break;
@@ -303,7 +302,7 @@ function processFile() {
 		if (type === 'common' || type === 'browserExt') {
 			if (file.path.includes('.html')) {
 				file.contents = Buffer.from(replaceScriptsHTML(
-					file.contents.toString(), "<!--SCRIPTS-->", injectIncludeManifestV3.map(s => `../../${s}`)));
+					file.contents.toString(), "<!--SCRIPTS-->", injectIncludeBrowserExt.map(s => `../../${s}`)));
 			}
 			for (let browser of ['manifestv3', 'firefox', 'safari']) {
 				if (basename === 'manifest.json' && browser === 'manifestv3'
@@ -319,21 +318,32 @@ function processFile() {
 						parts[parts.length - 1] = 'manifest.json';
 						contents = contents
 							.replace("/*INJECT SCRIPTS*/",
-								injectIncludeManifestV3.map((s) => `"${s}"`).join(',\n\t\t\t'));
+								injectIncludeBrowserExt.map((s) => `"${s}"`).join(',\n\t\t\t'));
 						if (process.env.CHROME_EXTENSION_KEY && ['manifestv3'].includes(browser)) {
 							contents = contents.replace(/("name": "[^"]*")/, `$1,\n\t"key": "${process.env.CHROME_EXTENSION_KEY}"`);
 						}
 					}
 					else {
-						let backgroundScripts = backgroundIncludeBrowserExt;
-						let injectScripts = browser == "manifestv3"
-							? injectIncludeManifestV3
-							: browser == "safari" ? injectIncludeSafari : injectIncludeFirefox;
+						let backgroundScripts = browser == "firefox" || browser == "safari"
+							? backgroundIncludeManifestV2
+							: backgroundIncludeManifestV3;
+						let injectScripts = browser == "safari" ? injectIncludeSafari : injectIncludeBrowserExt;
 						contents = contents
 							.replace("/*BACKGROUND SCRIPTS*/",
 								backgroundScripts.map((s) => `"${s}"`).join(',\n\t\t\t'))
 							.replace("/*INJECT SCRIPTS*/",
 								injectScripts.map((s) => `"${s}"`).join(',\n\t\t\t'))
+						if (basename == 'manifest.json' && browser == 'safari') {
+							// Safari runs content scripts only on sites where the user has granted
+							// access, so the pre-detection gray webpage icon can show indefinitely --
+							// default to the Z instead
+							let manifest = JSON.parse(contents);
+							manifest.browser_action.default_icon = {
+								16: "images/zotero-z-16px.png",
+								32: "images/zotero-z-32px.png"
+							};
+							contents = JSON.stringify(manifest, null, '\t');
+						}
 					}
 					
 					contents = contents
@@ -398,15 +408,15 @@ gulp.task('watch', function () {
 	});
 });  
 
-gulp.task('watch-chrome', function () {
+gulp.task('watch-chromium', function () {
 	var watcher = gulp.watch(['./src/browserExt/**', './src/common/**', './src/safari/**',
 		'./src/zotero-google-docs-integration/src/connector/**']);
-	watcher.on('change', function(event) {
-		gulp.src(event.path)
+	watcher.on('change', function(filePath) {
+		gulp.src(filePath)
 			.pipe(plumber())
 			.pipe(processFile())
 			.pipe(gulp.dest((data) => data.base))
-			.on('close', reloadChromeExtensionsTab);
+			.on('end', reloadChromiumExtension);
 	});
 });
 
@@ -420,7 +430,8 @@ gulp.task('process-custom-scripts', function() {
 		'./src/common/preferences/preferences.html',
 		'./src/common/progressWindow/progressWindow.html',
 		'./src/common/modalPrompt/modalPrompt.html',
-		'./src/browserExt/offscreen/offscreenSandbox.html',
+		'./src/browserExt/translateHost/translateHost.html',
+		'./src/browserExt/offscreen/offscreen.html',
 		'./src/common/schema.js',
 		'./src/common/zotero.js',
 		'./src/common/zotero_config.js',

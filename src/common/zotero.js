@@ -64,7 +64,10 @@ var Zotero = global.Zotero = new function() {
 			this.isChrome = true;
 		}
 	}
-	this.isOffscreen = typeof document != 'undefined' && document.location.href.endsWith('offscreenSandbox.html');
+	// Zotero.Frame appends an authentication nonce as the URL fragment in Firefox and Safari.
+	this.isOffscreen = typeof document != 'undefined'
+		&& (document.location.pathname.endsWith('/translateHost.html')
+			|| document.location.pathname.endsWith('/offscreen.html'));
 
 	this.isMac = (global.navigator.platform.substr(0, 3) == "Mac");
 	this.isWin = (global.navigator.platform.substr(0, 3) == "Win");
@@ -193,6 +196,11 @@ var Zotero = global.Zotero = new function() {
 		Zotero.Messaging.init();
 		Zotero.Connector_Types.init();
 		await Zotero.Prefs.init();
+		// The Safari extension is bundled with the Zotero app, so the generic first-use prompt
+		// telling users to install Zotero is unnecessary.
+		if (Zotero.isSafari) {
+			Zotero.Prefs.set('firstUse', false);
+		}
 		
 		Zotero.Debug.init();
 		let storingDebugOnRestart = Zotero.Prefs.get('debug.store');
@@ -235,21 +243,13 @@ var Zotero = global.Zotero = new function() {
 		Zotero.Connector_Types.init();
 		Zotero.Schema.init();
 		await this._initDateFormatsJSON();
-		Zotero.Prefs.loadNamespace(['translators.', 'downloadAssociatedFiles', 'automaticSnapshots',
+		Zotero.Prefs.loadNamespace(['translators.', 'downloadAssociatedFiles', 'automaticSnapshots', 'automaticTags',
 			'reportTranslationFailure', 'capitalizeTitles']);
 		await Zotero.Prefs.loadNamespace('debug');
 		
 		Zotero.Debug.init();
 		Zotero.initDeferred.resolve();
 		Zotero.initialized = true;
-	};
-
-	this.initOffscreen = async function() {
-		this.version = await Zotero.getVersion();
-		Zotero.Schema.init();
-		await this._initDateFormatsJSON();
-		await Zotero.Prefs.loadNamespace(['translators.', 'downloadAssociatedFiles', 'automaticSnapshots',
-			'reportTranslationFailure', 'capitalizeTitles']);
 	};
 
 	this._initDateFormatsJSON = async function() {
@@ -336,6 +336,7 @@ Zotero.Prefs = new function() {
 		"lastVersion": "",
 		"downloadAssociatedFiles": true,
 		"automaticSnapshots": true, // only affects saves to zotero.org. saves to client governed by pref in the client
+		"automaticTags": true, // only affects saves to zotero.org. saves to client governed by pref in the client
 		"connector.repo.lastCheck.localTime": 0,
 		"connector.repo.lastCheck.repoTime": 0,
 		"connector.url": 'http://127.0.0.1:23119/',
@@ -345,7 +346,9 @@ Zotero.Prefs = new function() {
 		"allowedInterceptHosts": [],
 		"firstUse": true,
 		"firstSaveToServer": true,
+		"suppressAllHostsRecommendation": false,
 		"reportTranslationFailure": true,
+		"singleFileConfig": {},
 		"translatorMetadata": [],
 		
 		"proxies.transparent": true,

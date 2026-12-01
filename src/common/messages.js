@@ -121,8 +121,9 @@ var MESSAGES = {
 			}
 		}
 	},
-	OffscreenManager: {
-		sendMessage: true
+	TranslateHostFrameManager: {
+		detect: true,
+		translate: true
 	},
 	Debug: {
 		get: true,
@@ -137,7 +138,9 @@ var MESSAGES = {
 		setStore: false
 	},
 	Connector: {
-		checkIsOnline: true,
+		checkIsOnline: {
+			background: {minArgs: 1}
+		},
 		callMethod: true,
 		saveSingleFile: {
 			inject: {
@@ -157,9 +160,16 @@ var MESSAGES = {
 				}
 			}
 		},
-		getClientVersion: true,
+		getClientVersion: {
+			background: {minArgs: 1}
+		},
 		reportActiveURL: false,
 		getPref: true
+	},
+	HostPermissions: {
+		onPageLoad: true,
+		prompt: true,
+		hasPermission: true,
 	},
 	Connector_Browser: {
 		onSelect: true,

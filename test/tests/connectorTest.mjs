@@ -55,16 +55,197 @@ describe('Connector', function() {
 			assert.isNotOk(status);
 		});
 		
-		it('returns true if Zotero responds with a non-200 status', async function () {
+		it('returns true if an error response contains the Zotero version header', async function () {
 			let result = await background(async function() {
-				Zotero.HTTP.request.resolves({status: 500, getResponseHeader: () => '', responseText: 'Error'});
+				Zotero.HTTP.request.resolves({
+					status: 500,
+					getResponseHeader: header => ({
+						'Content-Type': 'text/plain',
+						'X-Zotero-Version': '9.0.6'
+					})[header] || null,
+					responseText: 'Error'
+				});
+				return Zotero.Connector.checkIsOnline();
+			});
+			assert.isTrue(result);
+		});
+
+		it('returns false if an unrelated server responds with an error status', async function () {
+			let result = await background(async function() {
+				Zotero.HTTP.request.resolves({status: 404, getResponseHeader: () => '', responseText: 'Error'});
 				try {
 					return await Zotero.Connector.checkIsOnline();
 				} catch (e) {
 					return false;
 				}
 			});
-			assert.isTrue(result);
+			assert.isFalse(result);
+		});
+	});
+
+	describe('Safari localhost permissions', function() {
+		it('skips passive Connector requests when localhost access is missing', async function() {
+			let result = await background(async function() {
+				let isSafari = Zotero.isSafari;
+				Zotero.isSafari = true;
+				sinon.stub(browser.permissions, 'contains').resolves(false);
+				sinon.stub(Zotero.HTTP, 'request');
+				sinon.stub(Zotero.HostPermissions, 'prompt');
+				try {
+					let online = await Zotero.Connector.checkIsOnline();
+					return {
+						online,
+						requested: Zotero.HTTP.request.called,
+						prompted: Zotero.HostPermissions.prompt.called
+					};
+				}
+				finally {
+					browser.permissions.contains.restore();
+					Zotero.HTTP.request.restore();
+					Zotero.HostPermissions.prompt.restore();
+					Zotero.isSafari = isSafari;
+				}
+			});
+
+			assert.isNull(result.online);
+			assert.isFalse(result.requested);
+			assert.isFalse(result.prompted);
+		});
+
+		it('warns before an active Connector request when localhost access is missing', async function() {
+			let result = await background(async function() {
+				let isSafari = Zotero.isSafari;
+				Zotero.isSafari = true;
+				sinon.stub(browser.permissions, 'contains').resolves(false);
+				sinon.stub(Zotero.HostPermissions, 'prompt').resolves();
+				sinon.stub(Zotero.HTTP, 'request').resolves({
+					status: 200,
+					getResponseHeader: () => 'application/json',
+					responseText: '{}'
+				});
+				try {
+					await Zotero.Connector.callMethod('saveSnapshot', {});
+					return {
+						requested: Zotero.HTTP.request.called,
+						prompted: Zotero.HostPermissions.prompt.calledWithMatch({domains: ['127.0.0.1']})
+					};
+				}
+				finally {
+					browser.permissions.contains.restore();
+					Zotero.HostPermissions.prompt.restore();
+					Zotero.HTTP.request.restore();
+					Zotero.isSafari = isSafari;
+				}
+			});
+
+			assert.isTrue(result.prompted);
+			assert.isTrue(result.requested);
+		});
+		
+		it('warns only once when Safari blocks requests with localhost access missing', async function() {
+			let result = await background(async function() {
+				let isSafari = Zotero.isSafari;
+				Zotero.isSafari = true;
+				sinon.stub(browser.permissions, 'contains').resolves(false);
+				sinon.stub(Zotero.HostPermissions, 'prompt').resolves();
+				sinon.stub(Zotero.HTTP, 'request').resolves({
+					status: 0,
+					getResponseHeader: () => null,
+					responseText: '',
+					response: ''
+				});
+				try {
+					for (let i = 0; i < 2; i++) {
+						try {
+							await Zotero.Connector.callMethod('saveSnapshot', {});
+						}
+						catch (e) {}
+					}
+					return {
+						promptCount: Zotero.HostPermissions.prompt.callCount,
+						requestCount: Zotero.HTTP.request.callCount
+					};
+				}
+				finally {
+					browser.permissions.contains.restore();
+					Zotero.HostPermissions.prompt.restore();
+					Zotero.HTTP.request.restore();
+					Zotero.HostPermissions.localhostRequestBlocked = false;
+					Zotero.isSafari = isSafari;
+				}
+			});
+
+			assert.equal(result.promptCount, 1);
+			assert.equal(result.requestCount, 2);
+		});
+
+		it("pings again when localhost access is granted in Safari's permission dialog", async function() {
+			let result = await background(async function() {
+				let isSafari = Zotero.isSafari;
+				Zotero.isSafari = true;
+				let contains = sinon.stub(browser.permissions, 'contains');
+				// Missing for the pre-ping check and the request gate, then granted in Safari's
+				// permission dialog triggered by the blocked request
+				contains.resolves(true);
+				contains.onCall(0).resolves(false);
+				contains.onCall(1).resolves(false);
+				sinon.stub(Zotero.HostPermissions, 'prompt').resolves();
+				let request = sinon.stub(Zotero.HTTP, 'request');
+				request.onCall(0).resolves({
+					status: 0,
+					getResponseHeader: () => null,
+					responseText: '',
+					response: ''
+				});
+				request.onCall(1).resolves({
+					status: 200,
+					getResponseHeader: () => 'application/json',
+					responseText: '{}'
+				});
+				try {
+					let online = await Zotero.Connector.checkIsOnline({active: true});
+					return {
+						online,
+						requestCount: Zotero.HTTP.request.callCount,
+						promptCount: Zotero.HostPermissions.prompt.callCount
+					};
+				}
+				finally {
+					browser.permissions.contains.restore();
+					Zotero.HostPermissions.prompt.restore();
+					Zotero.HTTP.request.restore();
+					Zotero.isSafari = isSafari;
+				}
+			});
+			
+			assert.isTrue(result.online);
+			assert.equal(result.requestCount, 2);
+			assert.equal(result.promptCount, 1);
+		});
+	});
+
+	describe('Safari repository permissions', function() {
+		it('does not request translator metadata without repo.zotero.org permission', async function() {
+			let requested = await background(async function() {
+				let isSafari = Zotero.isSafari;
+				Zotero.isSafari = true;
+				sinon.stub(browser.permissions, 'contains').resolves(false);
+				sinon.stub(Zotero.HTTP, 'request');
+				try {
+					try {
+						await Zotero.Repo.getTranslatorMetadataFromServer();
+					}
+					catch (e) {}
+					return Zotero.HTTP.request.called;
+				}
+				finally {
+					browser.permissions.contains.restore();
+					Zotero.HTTP.request.restore();
+					Zotero.isSafari = isSafari;
+				}
+			});
+
+			assert.isFalse(requested);
 		});
 	});
 

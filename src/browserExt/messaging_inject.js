@@ -31,17 +31,24 @@ Zotero.Messaging = new function() {
 	var _messageListeners = {};
 	
 	/**
-	 * Add a message listener
+	 * Add a message listener. An optional synchronous filter lets a frame decline
+	 * a broadcast without claiming its response channel.
 	 */
-	this.addMessageListener = function(messageName, callback) {
-		_messageListeners[messageName] = callback;
+	this.addMessageListener = function(messageName, callback, filter) {
+		_messageListeners[messageName] = { callback, filter };
 	}
-	
-	this.receiveMessage = async function(request) {
-		if (typeof request !== "object" || !request.length || !_messageListeners[request[0]]) return;
+
+	function getListener(request) {
+		if (!Array.isArray(request)) return;
+		const listener = _messageListeners[request[0]];
+		if (listener && (!listener.filter || listener.filter(request[1]))) return listener.callback;
+	}
+
+	this.receiveMessage = async function(request, callback = getListener(request)) {
+		if (!callback) return;
 		Zotero.debug(request[0] + " message received in injected page " + window.location.href);
 		try {
-			return await _messageListeners[request[0]](request[1])
+			return await callback(request[1]);
 		} catch (err) {
 			// Zotero.logError(err);
 			return ['error', JSON.stringify(Object.assign({
@@ -135,9 +142,10 @@ Zotero.Messaging = new function() {
 		// There is also extended discussion on what's going to be the final API,
 		// e.g. on the browser-polyfill github https://github.com/mozilla/webextension-polyfill/pull/97
 		chrome.runtime.onMessage.addListener(function(request, sender, sendResponse) {
-			if (typeof request !== "object" || !request.length || !_messageListeners[request[0]]) return;
+			const callback = getListener(request);
+			if (!callback) return;
 			(async function messageListener() {
-				sendResponse(await Zotero.Messaging.receiveMessage(request));
+				sendResponse(await Zotero.Messaging.receiveMessage(request, callback));
 			})();
 			return true;
 		});

@@ -329,7 +329,7 @@ if (isTopWindow) {
 					const { data } = session.pending;
 					session.pending = null;
 					// The saving frame may be a child frame, so broadcast to every frame.
-					await Zotero.Messaging.sendMessage(
+					const updated = await Zotero.Messaging.sendMessage(
 						"updateSession",
 						{
 							sessionID: session.id,
@@ -342,13 +342,18 @@ if (isTopWindow) {
 						null,
 						null
 					);
+					if (updated !== true) throw new Error('No saving frame acknowledged the session update');
 					if (session === currentSession) lastSuccessfulTarget = data.target;
 				}
 			}
 			// Collapse popup on error
 			catch (e) {
-				if (session === currentSession) makeReadOnly();
-				throw e;
+				Zotero.logError(e);
+				if (session === currentSession) {
+					session.pending = null;
+					makeReadOnly();
+				}
+				return false;
 			}
 			finally {
 				session.updating = false;

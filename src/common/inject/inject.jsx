@@ -123,12 +123,14 @@ Zotero.Inject = {
 		Zotero.Messaging.addMessageListener("saveAsWebpage", function(data) {
 			return Zotero.PageSaving.onSaveAsWebpage(data);
 		});
-		Zotero.Messaging.addMessageListener('updateSession', (data) => {
-			return Zotero.PageSaving.onUpdateSession(data);
-		})
+		const ownsSession = data => !!data?.sessionID && data.sessionID === Zotero.PageSaving.sessionDetails.id;
+		Zotero.Messaging.addMessageListener('updateSession', async (data) => {
+			await Zotero.PageSaving.onUpdateSession(data);
+			return true;
+		}, ownsSession);
 		Zotero.Messaging.addMessageListener('progressWindow.targetChanged', (data) => {
 			return Zotero.PageSaving.onTargetChanged(data);
-		})
+		}, ownsSession);
 		// add listener to rerun detection on page modifications
 		Zotero.Messaging.addMessageListener("pageModified", Zotero.Utilities.debounce(function() {
 			Zotero.PageSaving.onPageLoad(true);

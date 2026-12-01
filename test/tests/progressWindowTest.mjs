@@ -160,10 +160,10 @@ describe("ProgressWindow", function () {
 							if (args[0] !== message || args[1].target !== 'C2') {
 								return send(...args);
 							}
-							if (!delayDelivery) await send(...args);
+							const result = delayDelivery ? undefined : await send(...args);
 							sent.resolve();
 							await resume.promise;
-							if (delayDelivery) return send(...args);
+							return delayDelivery ? send(...args) : result;
 						});
 						try {
 							const first = edit('C2');
@@ -219,6 +219,88 @@ describe("ProgressWindow", function () {
 			finally {
 				await restore();
 			}
+		});
+
+		describe('when a child frame owns the save', function () {
+			let child, restore;
+
+			beforeEach(async function () {
+				const childURL = url + '?owner';
+				await tab.run(childURL => {
+					const frame = document.createElement('iframe');
+					frame.src = childURL;
+					document.body.appendChild(frame);
+				}, childURL);
+				child = await tab.page.waitForFrame(frame => frame.url() === childURL);
+				await child.waitForFunction(() => !!window.Zotero?.PageSaving);
+				await child.evaluate(() => { Zotero.PageSaving.sessionDetails.id = 'child'; });
+			});
+
+			afterEach(async function () {
+				if (restore) await restore();
+				restore = null;
+			});
+
+			async function showPopup(updateSession) {
+				restore = await stubConnectorCallMethod({
+					getSelectedCollection: { response: selectedCollectionResponse }, updateSession
+				});
+				await tab.run(async () => {
+					await Zotero.Messaging.sendMessage('progressWindow.show', ['child']);
+					await Zotero.Messaging.sendMessage('progressWindow.sessionCreated', { sessionID: 'child' });
+				});
+				return tab.page.waitForFrame(frame => frame.url().startsWith(getExtensionURL('progressWindow/progressWindow.html')));
+			}
+
+			it('waits for the saving frame before writing the next edit', async function () {
+				const popup = await showPopup({ response: {} });
+				await child.evaluate(() => {
+					const update = Zotero.PageSaving.onUpdateSession.bind(Zotero.PageSaving);
+					window.started = Zotero.Promise.defer();
+					window.resume = Zotero.Promise.defer();
+					sinon.stub(Zotero.PageSaving, 'onUpdateSession').callsFake(async data => {
+						if (data.target === 'C2') {
+							started.resolve();
+							await resume.promise;
+						}
+						return update(data);
+					});
+				});
+				const edit = id => popup.evaluate(id => Zotero.Messaging.sendMessage('progressWindowIframe.updated', {
+					target: { id, filesEditable: true }, tags: [id], note: id
+				}), id);
+				const first = edit('C2');
+				await child.evaluate(() => started.promise);
+				try {
+					await edit('L1');
+				}
+				finally {
+					await child.evaluate(() => resume.resolve());
+					await first;
+				}
+				const writes = await background(() => Zotero.Connector.callMethod.args
+					.filter(([method]) => method === 'updateSession').map(([, data]) => data));
+				assert.deepEqual(writes, ['C2', 'L1'].map(target => ({
+					sessionID: 'child', target, tags: [target], note: target
+				})));
+			});
+
+			it('reopens on the last successful target if the client rejects the edit', async function () {
+				const popup = await showPopup({ error: { message: 'Move rejected', status: 500 } });
+				const selector = 'select.ProgressWindow-headlineSelect';
+				await popup.waitForSelector(selector);
+				const result = await popup.evaluate(() => Zotero.Messaging.sendMessage('progressWindowIframe.updated', {
+					target: { id: 'C2', filesEditable: true }, tags: [], note: ''
+				}));
+				assert.isFalse(result);
+				await popup.waitForSelector(selector, { hidden: true });
+				await tab.run(async () => {
+					await Zotero.Messaging.sendMessage('progressWindow.close', { sessionID: 'child' });
+					await Zotero.Messaging.sendMessage('progressWindow.show', ['child']);
+				});
+				await popup.waitForSelector(selector);
+				assert.equal(await popup.$eval(selector, element => element.value), 'C1');
+			});
 		});
 
 		// The popup runs in an extension frame and the session is updated by the injected script

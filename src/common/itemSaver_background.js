@@ -113,7 +113,8 @@ Zotero.ItemSaver.saveAttachmentToZotero = async function(attachment, sessionID, 
 			"Content-Type": `${attachment.mimeType}`,
 			"X-Metadata": metadata
 		},
-		queryString: `sessionID=${sessionID}`
+		queryString: `sessionID=${sessionID}`,
+		timeout: 60e3
 	}, arrayBuffer);
 }
 

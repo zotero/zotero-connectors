@@ -72,6 +72,16 @@ Zotero.ItemSaver._rfc2047Encode = function(str) {
 };
 
 /**
+ * Percent-encodes a URL and converts an IDN host to punycode, so that it can be passed in an
+ * HTTP header, which only allows Latin-1 characters
+ * @param {string} url
+ * @returns {string}
+ */
+Zotero.ItemSaver._encodeURLForHeader = function(url) {
+	return new URL(url).href;
+};
+
+/**
  * Saves binary attachments to Zotero by fetching them as ArrayBuffer and passing to Zotero.
  * We do this in the background page, otherwise we would have to pass the ArrayBuffer
  * between content scripts and background, and it's bad for performance (and also requires
@@ -91,7 +101,7 @@ Zotero.ItemSaver.saveAttachmentToZotero = async function(attachment, sessionID, 
 	
 	let metadata = JSON.stringify({
 		id: attachment.id,
-		url: attachment.url,
+		url: this._encodeURLForHeader(attachment.url),
 		contentType: attachment.mimeType,
 		parentItemID: attachment.parentItem,
 		title: this._rfc2047Encode(attachment.title),
@@ -118,7 +128,7 @@ Zotero.ItemSaver.saveStandaloneAttachmentToZotero = async function(attachment, s
 	}
 
 	let metadata = JSON.stringify({
-		url: attachment.url,
+		url: this._encodeURLForHeader(attachment.url),
 		contentType: attachment.mimeType,
 		title: this._rfc2047Encode(attachment.title),
 	});

@@ -391,4 +391,36 @@ describe("ItemSaver Background", function() {
 
 	});
 
-}); 
+	describe('saveAttachmentToZotero', function() {
+		afterEach(async function() {
+			await background(function() {
+				Zotero.ItemSaver._fetchAttachment.restore();
+				Zotero.Connector.callMethod.restore();
+			});
+		});
+
+		it('should encode a URL with non-ASCII characters in X-Metadata', async function() {
+			let result = await background(async function() {
+				sinon.stub(Zotero.ItemSaver, '_fetchAttachment').resolves(new ArrayBuffer(1024));
+				sinon.stub(Zotero.Connector, 'callMethod').resolves();
+				await Zotero.ItemSaver.saveAttachmentToZotero({
+					id: '1',
+					url: 'https://例え.jp/下载?name=论文.pdf',
+					mimeType: 'application/pdf',
+					parentItem: '2',
+					title: 'PDF'
+				}, 'session', { id: 123 });
+				let headers = Zotero.Connector.callMethod.firstCall.args[0].headers;
+				// Throws if a header value isn't a valid ByteString
+				new Headers(headers);
+				return JSON.parse(headers['X-Metadata']).url;
+			});
+
+			assert.equal(
+				result,
+				'https://xn--r8jz45g.jp/%E4%B8%8B%E8%BD%BD?name=%E8%AE%BA%E6%96%87.pdf'
+			);
+		});
+	});
+
+});

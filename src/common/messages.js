@@ -173,6 +173,7 @@ var MESSAGES = {
 	},
 	Connector_Browser: {
 		onSelect: true,
+		onColorSchemeChange: false,
 		onPageLoad: false,
 		onTranslators: {
 			inject: {

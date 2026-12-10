@@ -90,6 +90,11 @@ Zotero.Inject = {
 		this._addMessageListeners();
 		this._addZoteroButtonElementListener();
 		
+		// The MV3 service worker can't check the color scheme itself
+		if (Zotero.isManifestV3 && isTopWindow) {
+			this._reportColorScheme();
+		}
+		
 		this._handleOAuthComplete()
 
 		if(document.readyState !== "complete") {
@@ -101,7 +106,18 @@ Zotero.Inject = {
 			return Zotero.PageSaving.onPageLoad();
 		}	
 	},
-
+	
+	/**
+	 * Tell the background page whether the browser is in dark mode, so it can choose toolbar icons
+	 */
+	_reportColorScheme() {
+		let mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+		Zotero.Connector_Browser.onColorSchemeChange(mediaQuery.matches);
+		mediaQuery.addEventListener('change', (event) => {
+			Zotero.Connector_Browser.onColorSchemeChange(event.matches);
+		});
+	},
+	
 	/**
 	 * Call OAuth complete listeners if on the relevant URL
 	 */

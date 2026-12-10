@@ -217,6 +217,7 @@ Zotero.HTTP = new function() {
 			if (options.referrer) {
 				options.headers['Referer'] = options.referrer;
 			}
+			await this._augmentCfCookie(url, options);
 			let replaceHeaders = HEADERS_SPECIAL_HANDLING.filter(header => !!options.headers[header])
 				.map(header => {
 					const val = { name: header, value: options.headers[header] }

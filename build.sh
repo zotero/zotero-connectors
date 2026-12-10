@@ -111,7 +111,7 @@ EXTENSION_SKIN_DIR="$SRCDIR/zotero/chrome/skin/default/zotero"
 ITEM_IMAGES="$EXTENSION_SKIN_DIR/item-type/16/light/*2x.svg"
 COLLECTION_IMAGES="$EXTENSION_SKIN_DIR/collection-tree/16/light/collection.svg \
 		$EXTENSION_SKIN_DIR/collection-tree/16/light/library.svg"
-TOOLBAR_IMAGES="$CWD/icons/z.svg `ls $CWD/icons/badged/* | grep -v '@2x' | grep -v 'dark.svg'`"
+TOOLBAR_IMAGES="$CWD/icons/z.svg $CWD/icons/z-gray.svg `ls $CWD/icons/badged/* | grep -v '@2x' | grep -v 'dark.svg'`"
 NO_PROGRESS_WINDOW_TOOLBAR_IMAGES="$EXTENSION_SKIN_DIR/16/universal/cross.svg \
 	$EXTENSION_SKIN_DIR/16/universal/tick.svg \
 	$EXTENSION_SKIN_DIR/16/light/loading.svg"

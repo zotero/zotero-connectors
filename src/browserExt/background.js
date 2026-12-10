@@ -877,7 +877,7 @@ Zotero.Connector_Browser = new function() {
 				title = Zotero.getString('appConnector', ZOTERO_CONFIG.CLIENT_NAME);
 			}
 			else {
-				icon = "images/zotero-z-32px-offline.png";
+				icon = getHiDPIImagePaths("images/toolbar/z-gray.png");
 				title = Zotero.getString('browserAction_status_offline', ZOTERO_CONFIG.CLIENT_NAME);
 			}
 			if (typeof message === 'string') {

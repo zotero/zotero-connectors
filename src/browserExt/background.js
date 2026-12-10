@@ -39,6 +39,8 @@ Zotero.Connector_Browser = new function() {
 	var _isBetaBuildBeyondExpiration = false;
 	this._tabInfo = _tabInfo;
 	let buttonContext = ['browser_action'];
+	// Whether the browser is in dark mode, in which case toolbar icons use their dark variants
+	let _darkToolbar = false;
 	
 	// Set true for long-running tasks like a Google Docs integration HTTP request to Zotero
 	// where MV3 otherwise would kill the service worker and break the integration session
@@ -81,6 +83,68 @@ Zotero.Connector_Browser = new function() {
 			this.isDev = (await browser.management.getSelf()).installType === 'development';
 			_isBetaBuildBeyondExpiration = this.isDev && new Date > _betaBuildExpiration;
 		}
+		await _initColorScheme();
+	}
+	
+	/**
+	 * Background pages watch prefers-color-scheme directly. The MV3 service worker doesn't have
+	 * matchMedia(), so content scripts report the color scheme via onColorSchemeChange(), and the
+	 * last reported value is kept in session storage for when the service worker restarts.
+	 */
+	async function _initColorScheme() {
+		if (typeof self.matchMedia == 'function') {
+			let mediaQuery = self.matchMedia('(prefers-color-scheme: dark)');
+			_darkToolbar = mediaQuery.matches;
+			mediaQuery.addEventListener('change', (event) => {
+				Zotero.Connector_Browser.onColorSchemeChange(event.matches);
+			});
+		}
+		else if (Zotero.isManifestV3) {
+			let { darkToolbar } = await browser.storage.session.get({ darkToolbar: false });
+			_darkToolbar = darkToolbar;
+		}
+		_setDefaultIcon();
+	}
+	
+	/**
+	 * Called when the browser switches between light and dark mode
+	 *
+	 * @param {Boolean} dark
+	 * @param {Object} [tab] - The tab whose content script reported the change
+	 */
+	this.onColorSchemeChange = async function (dark, tab) {
+		// Incognito pages can report a different color scheme from regular pages
+		if (tab && tab.incognito) return;
+		dark = !!dark;
+		if (dark === _darkToolbar) return;
+		Zotero.debug(`Connector_Browser: Switching to ${dark ? 'dark' : 'light'} toolbar icons`);
+		_darkToolbar = dark;
+		if (Zotero.isManifestV3) {
+			browser.storage.session.set({ darkToolbar: dark });
+		}
+		_setDefaultIcon();
+		await Zotero.initDeferred.promise;
+		
+		// Icons of inactive tabs are updated when the tabs are activated. Update the current
+		// window's tab last, since it also determines the context menu.
+		let [currentTab] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
+		let tabs = await browser.tabs.query({ active: true });
+		if (currentTab) {
+			tabs = tabs.filter(tab => tab.id != currentTab.id);
+			tabs.push(currentTab);
+		}
+		for (let tab of tabs) {
+			await this._updateExtensionUI(tab);
+		}
+	};
+	
+	/**
+	 * Set the icon for tabs without their own icon, matching default_icon in the manifest
+	 */
+	function _setDefaultIcon() {
+		browser.action.setIcon({
+			path: getToolbarIconPaths(Zotero.isSafari ? "images/toolbar/z.png" : "images/toolbar/webpage-gray.png")
+		});
 	}
 	
 	this._getNewTabInfo = function() {
@@ -868,16 +932,16 @@ Zotero.Connector_Browser = new function() {
 		Zotero.Connector.checkIsOnline().then(function(isOnline) {
 			var icon, title;
 			if (isOnline) {
-				icon = getHiDPIImagePaths("images/toolbar/z.png");
+				icon = getToolbarIconPaths("images/toolbar/z.png");
 				title = Zotero.getString('browserAction_status_online', ZOTERO_CONFIG.CLIENT_NAME);
 			}
 			else if (isOnline === null) {
 				// Zotero's status is unknown without localhost access, so don't claim it's offline
-				icon = getHiDPIImagePaths("images/toolbar/z.png");
+				icon = getToolbarIconPaths("images/toolbar/z.png");
 				title = Zotero.getString('appConnector', ZOTERO_CONFIG.CLIENT_NAME);
 			}
 			else {
-				icon = getHiDPIImagePaths("images/toolbar/z-gray.png");
+				icon = getToolbarIconPaths("images/toolbar/z-gray.png");
 				title = Zotero.getString('browserAction_status_offline', ZOTERO_CONFIG.CLIENT_NAME);
 			}
 			if (typeof message === 'string') {
@@ -906,20 +970,24 @@ Zotero.Connector_Browser = new function() {
 	}
 	
 	// Toolbar icon naming scheme is described above makeToolbarIcons in build.sh
-	function getHiDPIImagePaths(imageSrc) {
+	function getToolbarIconPaths(imageSrc) {
+		if (_darkToolbar) {
+			imageSrc = imageSrc.replace(/\.png$/, '-dark.png');
+		}
 		return {
 			32: imageSrc,
 			16: imageSrc.replace('.png', '@16.png'),
 			48: imageSrc.replace('.png', '@48.png'),
 		}
 	}
+	this.getToolbarIconPaths = getToolbarIconPaths;
 
 	function _showTranslatorIcon(tab, translator) {
 		var itemType = translator.itemType;
 
 		browser.action.setIcon({
 			tabId: tab.id,
-			path: getHiDPIImagePaths(itemType === "multiple"
+			path: getToolbarIconPaths(itemType === "multiple"
 				? "images/toolbar/collection.png"
 				: Zotero.ItemTypes.getImageSrc(itemType))
 		});
@@ -933,7 +1001,7 @@ Zotero.Connector_Browser = new function() {
 	function _showWebpageIcon(tab) {
 		browser.action.setIcon({
 			tabId: tab.id,
-			path: getHiDPIImagePaths(Zotero.ItemTypes.getImageSrc("webpage-gray"))
+			path: getToolbarIconPaths(Zotero.ItemTypes.getImageSrc("webpage-gray"))
 		});
 		let withSnapshot = Zotero.Connector.isOnline ? Zotero.Connector.prefs.automaticSnapshots :
 			Zotero.Prefs.get('automaticSnapshots');
@@ -946,7 +1014,7 @@ Zotero.Connector_Browser = new function() {
 	this._showPDFIcon = function(tab) {
 		browser.action.setIcon({
 			tabId: tab.id,
-			path: getHiDPIImagePaths(Zotero.ItemTypes.getImageSrc('pdf'))
+			path: getToolbarIconPaths(Zotero.ItemTypes.getImageSrc('pdf'))
 		});
 		browser.action.setTitle({
 			tabId: tab.id,
@@ -1073,7 +1141,7 @@ Zotero.Connector_Browser = new function() {
 	function _showMessageButton(tab) {
 		browser.action.setIcon({
 			tabId: tab.id,
-			path: getHiDPIImagePaths("images/toolbar/z.png")
+			path: getToolbarIconPaths("images/toolbar/z.png")
 		});
 		browser.action.setTitle({
 			tabId: tab.id,

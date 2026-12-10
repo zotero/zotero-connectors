@@ -111,10 +111,11 @@ EXTENSION_SKIN_DIR="$SRCDIR/zotero/chrome/skin/default/zotero"
 ITEM_IMAGES="$EXTENSION_SKIN_DIR/item-type/16/light/*2x.svg"
 COLLECTION_IMAGES="$EXTENSION_SKIN_DIR/collection-tree/16/light/collection.svg \
 		$EXTENSION_SKIN_DIR/collection-tree/16/light/library.svg"
-TOOLBAR_IMAGES="$CWD/icons/z.svg $CWD/icons/z-gray.svg `ls $CWD/icons/badged/* | grep -v '@2x' | grep -v 'dark.svg'`"
+TOOLBAR_IMAGES="`ls $CWD/icons/*.svg $CWD/icons/badged/*.svg | grep -v '@2x'`"
 NO_PROGRESS_WINDOW_TOOLBAR_IMAGES="$EXTENSION_SKIN_DIR/16/universal/cross.svg \
 	$EXTENSION_SKIN_DIR/16/universal/tick.svg \
-	$EXTENSION_SKIN_DIR/16/light/loading.svg"
+	$EXTENSION_SKIN_DIR/16/light/loading.svg \
+	$EXTENSION_SKIN_DIR/16/dark/loading.svg"
 
 CONNECTOR_COMMON_IMAGES="$SRCDIR/common/images/*"
 IMAGES="$EXTENSION_SKIN_DIR/progress_arcs.png"
@@ -263,9 +264,11 @@ function copyResources {
 #   images/toolbar/NAME@16.png - 16px
 #   images/toolbar/NAME.png    - 32px
 #   images/toolbar/NAME@48.png - 48px
+# and the same with NAME-dark for dark mode (e.g., images/toolbar/NAME-dark@16.png).
+# Icons without a separate dark version use the light version for both.
 # Code refers to an icon by its unsuffixed 32px path (e.g. what
 # Zotero.ItemTypes.getImageSrc() returns in the background page), and
-# getHiDPIImagePaths() in background.js derives the @16/@48 paths from it.
+# getToolbarIconPaths() in background.js derives the @16/@48 and -dark paths from it.
 function makeToolbarIcons {
 	local icon_dir="$1/images/toolbar"
 	mkdir -p "$icon_dir"
@@ -286,6 +289,10 @@ function makeToolbarIcons {
 		
 		# The universal tick and cross icons use context-fill, so give them a color
 		local name=`basename "$f" .svg`
+		local dir=`dirname "$f"`
+		if [ "`basename "$dir"`" == "dark" ]; then
+			name="$name-dark"
+		fi
 		local style_opt=""
 		if [ "$name" == "tick" ]; then
 			echo 'path { fill: #39bf68; }' > "$style_file"
@@ -301,6 +308,22 @@ function makeToolbarIcons {
 			|| { rm -f "$style_file"; echo "Failed to render toolbar icon $f"; exit 1; }
 	done
 	rm -f "$style_file"
+	
+	for f in "$icon_dir"/*.png; do
+		local name=`basename "$f" .png`
+		if [[ "$name" == *-dark || "$name" == *-dark@* ]]; then
+			continue
+		fi
+		local dark_name
+		if [[ "$name" == *@* ]]; then
+			dark_name="${name%@*}-dark@${name##*@}"
+		else
+			dark_name="$name-dark"
+		fi
+		if [ ! -f "$icon_dir/$dark_name.png" ]; then
+			cp "$f" "$icon_dir/$dark_name.png"
+		fi
+	done
 }
 
 if [[ $BUILD_BROWSER_EXT == 1 ]]; then

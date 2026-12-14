@@ -173,7 +173,18 @@ Zotero.TranslateHostFrameManager = {
 	 */
 	_addHostEventListeners(translateHost) {
 		if (translateHost.role !== 'translate') return;
-		for (let event of ['select', 'itemSaving', 'onDebug', 'onError', 'translatorFallback']) {
+		// Select Items order is the order of the items object's keys, which Safari extension messaging
+		// doesn't preserve, so pass the items as JSON strings (see Connector_Browser.onSelect in messages.js)
+		translateHost.zoteroFrame.addMessageListener('TranslateHost.select', async (items) => {
+			let selected = await Zotero.Messaging.sendMessage(
+				'RemoteTranslate.select',
+				[translateHost.operationID, JSON.stringify(items)],
+				translateHost.tab,
+				translateHost.frameId
+			);
+			return typeof selected == 'string' ? JSON.parse(selected) : selected;
+		});
+		for (let event of ['itemSaving', 'onDebug', 'onError', 'translatorFallback']) {
 			translateHost.zoteroFrame.addMessageListener(`TranslateHost.${event}`, (...payload) => {
 				return Zotero.Messaging.sendMessage(
 					`RemoteTranslate.${event}`,

@@ -1313,7 +1313,7 @@ Zotero.Connector_Browser = new function() {
 	
 	Zotero.Messaging.addMessageListener("selectDone", function(data) {
 		let tabInfo = Zotero.Connector_Browser.getTabInfo(data[0]);
-		tabInfo.selectCallback(data[1]);
+		tabInfo.selectCallback(JSON.parse(data[1]));
 	});
 
 	async function getCurrentTab() {

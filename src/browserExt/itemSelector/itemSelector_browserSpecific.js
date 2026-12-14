@@ -29,7 +29,8 @@
 function sendMessage() {
 	if(responseSent) return;
 	responseSent = true;
-	browser.runtime.sendMessage(["selectDone", [tabID, items]]);
+	// Stringify to preserve item order (see Connector_Browser.onSelect in messages.js)
+	browser.runtime.sendMessage(["selectDone", [tabID, JSON.stringify(items)]]);
 	browser.windows.getCurrent().then(function (win) {
 		browser.windows.remove(win.id);
 	});

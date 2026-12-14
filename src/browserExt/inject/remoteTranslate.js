@@ -156,10 +156,12 @@ function serializeAvailableTranslators(translators) {
 		}));
 	}
 
-	Zotero.Messaging.addMessageListener('RemoteTranslate.select', async ([operationID, items]) => {
+	// Items are passed as JSON strings to preserve their order (see Connector_Browser.onSelect in messages.js)
+	Zotero.Messaging.addMessageListener('RemoteTranslate.select', async ([operationID, itemsJSON]) => {
+		let items = JSON.parse(itemsJSON);
 		let handler = handlers.get(operationID)?.onSelect;
-		if (!handler) return items;
-		return new Promise((resolve, reject) => {
+		if (!handler) return JSON.stringify(items);
+		let selected = await new Promise((resolve, reject) => {
 			try {
 				let result = handler(null, items, resolve);
 				if (result && typeof result.then === 'function') {
@@ -170,6 +172,7 @@ function serializeAvailableTranslators(translators) {
 				reject(e);
 			}
 		});
+		return selected === undefined ? selected : JSON.stringify(selected);
 	});
 
 	Zotero.Messaging.addMessageListener('RemoteTranslate.itemSaving', ([operationID, item]) => {

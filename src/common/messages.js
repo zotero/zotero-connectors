@@ -172,7 +172,27 @@ var MESSAGES = {
 		hasPermission: true,
 	},
 	Connector_Browser: {
-		onSelect: true,
+		// Select Items order is the order of the items object's keys. Safari parses runtime messages
+		// into NSDictionary before handing them to the listener, which scrambles object key order,
+		// so pass the items as a JSON string in both directions.
+		onSelect: {
+			inject: {
+				preSend: async function([items, ...args]) {
+					return [JSON.stringify(items), ...args];
+				},
+				postReceive: async function(items) {
+					return typeof items == 'string' ? JSON.parse(items) : items;
+				}
+			},
+			background: {
+				postReceive: async function([items], tab) {
+					return [JSON.parse(items), tab];
+				},
+				preSend: async function(items) {
+					return items === undefined ? items : JSON.stringify(items);
+				}
+			}
+		},
 		onColorSchemeChange: false,
 		onPageLoad: false,
 		onTranslators: {

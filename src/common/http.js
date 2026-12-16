@@ -67,7 +67,7 @@ Zotero.HTTP = new function() {
 	 *         <li>headers - Object of HTTP headers to send with the request</li>
 	 *         <li>debug - Log response text and status code</li>
 	 *         <li>logBodyLength - Length of request body to log</li>
-	 *         <li>timeout - Request timeout specified in milliseconds [default 15000]</li>
+	 *         <li>timeout - Inactivity timeout specified in milliseconds [default 15000]</li>
 	 *         <li>responseType - The response type of the request from the XHR spec</li>
 	 *         <li>responseCharset - The charset the response should be interpreted as</li>
 	 *         <li>successCodes - HTTP status codes that are considered successful, or FALSE to allow all</li>
@@ -231,7 +231,6 @@ Zotero.HTTP = new function() {
 		Zotero.debug(`HTTP ${method} ${url}${logBody}`);
 		
 		var xmlhttp = useContentXHR ? new content.XMLHttpRequest() : new XMLHttpRequest();
-		// options.timeout is handled in _attachHandlers() as an inactivity timeout
 		var promise = Zotero.HTTP._attachHandlers(url, xmlhttp, options);
 		
 		xmlhttp.open(method, url, true);
@@ -309,6 +308,7 @@ Zotero.HTTP = new function() {
 			});
 		}
 		
+		let timeoutID = null;
 		try {
 			let DNRRuleID;
 			Zotero.Connector_Browser.setKeepServiceWorkerAlive(true);
@@ -345,21 +345,6 @@ Zotero.HTTP = new function() {
 			if (options.responseType == '') {
 				options.responseType = 'text';
 			}
-			
-			// The timeout is for inactivity: abort if nothing arrives for options.timeout ms,
-			// either before the response headers or between chunks of the body, so a large
-			// download that keeps receiving data isn't cut off partway through
-			var abortController = null;
-			var timeoutID = null;
-			var resetTimeout = () => {};
-			if (options.timeout) {
-				abortController = new AbortController();
-				resetTimeout = () => {
-					clearTimeout(timeoutID);
-					timeoutID = setTimeout(() => abortController.abort(), options.timeout);
-				};
-				resetTimeout();
-			}
 			if (options.referrer) {
 				options.headers['Referer'] = options.referrer;
 			}
@@ -374,6 +359,17 @@ Zotero.HTTP = new function() {
 			if (replaceHeaders.length) {
 				DNRRuleID = await Zotero.WebRequestIntercept.replaceHeaders(url, replaceHeaders);
 			}
+			
+			let abortController = null;
+			let resetTimeout = () => {};
+			if (options.timeout) {
+				abortController = new AbortController();
+				resetTimeout = () => {
+					clearTimeout(timeoutID);
+					timeoutID = setTimeout(() => abortController.abort(), options.timeout);
+				};
+				resetTimeout();
+			}
 			try {
 				let fetchOptions = {
 					method,
@@ -386,7 +382,6 @@ Zotero.HTTP = new function() {
 				}
 				var response = await fetch(url, fetchOptions);
 			} catch (e) {
-				clearTimeout(timeoutID);
 				var err;
 				if (e.name == 'AbortError') {
 					err = new Zotero.HTTP.TimeoutError(url, options.timeout);
@@ -416,6 +411,7 @@ Zotero.HTTP = new function() {
 				}
 			}
 			
+			resetTimeout();
 			let responseData;
 			try {
 				responseData = await Zotero.HTTP._readFetchBody(response, resetTimeout);
@@ -426,14 +422,10 @@ Zotero.HTTP = new function() {
 				}
 				throw e;
 			}
-			finally {
-				clearTimeout(timeoutID);
-			}
 			if (options.responseType == 'arraybuffer') {
 				responseData = responseData.buffer;
 			}
 			else {
-				// Same decoding as Response.text()
 				responseData = new TextDecoder().decode(responseData);
 				if (options.responseType == 'json') {
 					try {
@@ -481,6 +473,7 @@ Zotero.HTTP = new function() {
 			return response;
 		}
 		finally {
+			clearTimeout(timeoutID);
 			Zotero.Connector_Browser.setKeepServiceWorkerAlive(false);
 		}
 	};
@@ -596,13 +589,10 @@ Zotero.HTTP = new function() {
 	 */
 	this._attachHandlers = function(url, xmlhttp, options) {
 		var deferred = Zotero.Promise.defer();
-		// The timeout is for inactivity: abort if nothing arrives for options.timeout ms, so a
-		// large download that keeps receiving data isn't cut off partway through
-		var timeoutID = null;
-		var timedOut = false;
-		var resetTimeout = () => {};
+		let timeoutID = null;
+		let timedOut = false;
 		if (options.timeout) {
-			resetTimeout = () => {
+			let resetTimeout = () => {
 				clearTimeout(timeoutID);
 				timeoutID = setTimeout(() => {
 					timedOut = true;
@@ -610,9 +600,13 @@ Zotero.HTTP = new function() {
 				}, options.timeout);
 			};
 			xmlhttp.onloadstart = resetTimeout;
+			xmlhttp.onreadystatechange = () => {
+				if (xmlhttp.readyState == XMLHttpRequest.HEADERS_RECEIVED) {
+					resetTimeout();
+				}
+			};
 			xmlhttp.onprogress = resetTimeout;
-			// Not xmlhttp.upload.onprogress: an upload listener makes a cross-origin request
-			// non-simple and adds a CORS preflight
+			// Don't listen on xmlhttp.upload: it triggers CORS preflights
 		}
 		xmlhttp.onload = () => {
 			clearTimeout(timeoutID);
@@ -636,15 +630,6 @@ Zotero.HTTP = new function() {
 		return deferred.promise;
 	};
 
-	/**
-	 * Read a fetch() response body into a single Uint8Array, calling onData each time a chunk
-	 * arrives so the caller can track activity
-	 *
-	 * @param {Response} response
-	 * @param {Function} onData
-	 * @return {Promise<Uint8Array>}
-	 * @private
-	 */
 	this._readFetchBody = async function (response, onData) {
 		if (!response.body) {
 			return new Uint8Array(0);
@@ -655,12 +640,11 @@ Zotero.HTTP = new function() {
 		while (true) {
 			let { done, value } = await reader.read();
 			if (done) break;
-			onData();
+			if (!value.byteLength) continue;
+			onData?.();
 			chunks.push(value);
-			length += value.length;
+			length += value.byteLength;
 		}
-		// A single chunk can be returned as is if it fills its whole buffer, since the caller
-		// may use .buffer
 		if (chunks.length == 1
 				&& chunks[0].byteOffset == 0
 				&& chunks[0].byteLength == chunks[0].buffer.byteLength) {
@@ -670,7 +654,7 @@ Zotero.HTTP = new function() {
 		let offset = 0;
 		for (let chunk of chunks) {
 			data.set(chunk, offset);
-			offset += chunk.length;
+			offset += chunk.byteLength;
 		}
 		return data;
 	};

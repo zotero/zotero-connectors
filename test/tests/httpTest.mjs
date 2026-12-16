@@ -248,6 +248,67 @@ describe("HTTP", function() {
 				assert.equal(headers['Content-Type'], 'application/x-www-form-urlencoded');
 			});
 		});
+
+		describe('timeout', function () {
+			let server;
+			let baseURL;
+			
+			before(async function () {
+				server = http.createServer((req, res) => {
+					if (req.url == '/steady') {
+						res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
+						let sent = 0;
+						let interval = setInterval(() => {
+							res.write(Buffer.alloc(1024, sent));
+							if (++sent == 10) {
+								clearInterval(interval);
+								res.end();
+							}
+						}, 100);
+						req.on('close', () => clearInterval(interval));
+					}
+					else if (req.url == '/stall') {
+						res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
+						res.write(Buffer.alloc(1024));
+					}
+				});
+				await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+				baseURL = `http://127.0.0.1:${server.address().port}`;
+			});
+			
+			after(async function () {
+				server.closeAllConnections();
+				await new Promise(resolve => server.close(resolve));
+			});
+			
+			async function requestInBackground(url, timeout) {
+				return background(async (url, timeout) => {
+					try {
+						let xmlhttp = await Zotero.HTTP.request('GET', url, { responseType: 'arraybuffer', timeout });
+						let bytes = new Uint8Array(xmlhttp.response);
+						return { status: xmlhttp.status, length: bytes.length, last: bytes[bytes.length - 1] };
+					}
+					catch (e) {
+						return { timedOut: e instanceof Zotero.HTTP.TimeoutError, error: e.message };
+					}
+				}, url, timeout);
+			}
+			
+			it("doesn't time out a download that keeps receiving data", async function () {
+				let result = await requestInBackground(`${baseURL}/steady`, 400);
+				assert.deepEqual(result, { status: 200, length: 10 * 1024, last: 9 });
+			});
+			
+			it("times out a download that stops receiving data", async function () {
+				let result = await requestInBackground(`${baseURL}/stall`, 400);
+				assert.isTrue(result.timedOut, result.error);
+			});
+			
+			it("times out a request that never responds", async function () {
+				let result = await requestInBackground(`${baseURL}/silent`, 400);
+				assert.isTrue(result.timedOut, result.error);
+			});
+		});
 	});
 	
 	describe("COHTTP", function() {
@@ -286,69 +347,6 @@ describe("HTTP", function() {
 				});
 			}, "https://zotero-static.s3.amazonaws.com/test.html?t");
 			assert.include(content, 'Rosenzweig');
-		});
-	});
-
-	describe("#request() timeout", function () {
-		let server;
-		let baseURL;
-		
-		before(async function () {
-			// /steady sends 10 chunks 100 ms apart; /stall sends one chunk and then nothing;
-			// /silent never responds
-			server = http.createServer((req, res) => {
-				if (req.url == '/steady') {
-					res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
-					let sent = 0;
-					let interval = setInterval(() => {
-						res.write(Buffer.alloc(1024, sent));
-						if (++sent == 10) {
-							clearInterval(interval);
-							res.end();
-						}
-					}, 100);
-				}
-				else if (req.url == '/stall') {
-					res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
-					res.write(Buffer.alloc(1024));
-				}
-			});
-			await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-			baseURL = `http://127.0.0.1:${server.address().port}`;
-		});
-		
-		after(async function () {
-			server.closeAllConnections();
-			await new Promise(resolve => server.close(resolve));
-		});
-		
-		async function requestInBackground(url, timeout) {
-			return background(async (url, timeout) => {
-				try {
-					let xmlhttp = await Zotero.HTTP.request('GET', url, { responseType: 'arraybuffer', timeout });
-					let bytes = new Uint8Array(xmlhttp.response);
-					return { status: xmlhttp.status, length: bytes.length, last: bytes[bytes.length - 1] };
-				}
-				catch (e) {
-					return { timedOut: e instanceof Zotero.HTTP.TimeoutError, error: e.message };
-				}
-			}, url, timeout);
-		}
-		
-		it("doesn't time out a download that keeps receiving data", async function () {
-			// About 1 second in total, but never more than 100 ms between chunks
-			let result = await requestInBackground(`${baseURL}/steady`, 400);
-			assert.deepEqual(result, { status: 200, length: 10 * 1024, last: 9 });
-		});
-		
-		it("times out a download that stops receiving data", async function () {
-			let result = await requestInBackground(`${baseURL}/stall`, 400);
-			assert.isTrue(result.timedOut, result.error);
-		});
-		
-		it("times out a request that never responds", async function () {
-			let result = await requestInBackground(`${baseURL}/silent`, 400);
-			assert.isTrue(result.timedOut, result.error);
 		});
 	});
 });

@@ -67,7 +67,7 @@ Zotero.HTTP = new function() {
 	 *         <li>headers - Object of HTTP headers to send with the request</li>
 	 *         <li>debug - Log response text and status code</li>
 	 *         <li>logBodyLength - Length of request body to log</li>
-	 *         <li>timeout - Request timeout specified in milliseconds [default 15000]</li>
+	 *         <li>timeout - Inactivity timeout specified in milliseconds [default 15000]</li>
 	 *         <li>responseType - The response type of the request from the XHR spec</li>
 	 *         <li>responseCharset - The charset the response should be interpreted as</li>
 	 *         <li>successCodes - HTTP status codes that are considered successful, or FALSE to allow all</li>
@@ -231,7 +231,6 @@ Zotero.HTTP = new function() {
 		Zotero.debug(`HTTP ${method} ${url}${logBody}`);
 		
 		var xmlhttp = useContentXHR ? new content.XMLHttpRequest() : new XMLHttpRequest();
-		xmlhttp.timeout = options.timeout;
 		var promise = Zotero.HTTP._attachHandlers(url, xmlhttp, options);
 		
 		xmlhttp.open(method, url, true);
@@ -309,6 +308,7 @@ Zotero.HTTP = new function() {
 			});
 		}
 		
+		let timeoutID = null;
 		try {
 			let DNRRuleID;
 			Zotero.Connector_Browser.setKeepServiceWorkerAlive(true);
@@ -345,11 +345,6 @@ Zotero.HTTP = new function() {
 			if (options.responseType == '') {
 				options.responseType = 'text';
 			}
-			
-			if (options.timeout) {
-				var abortController = new AbortController();
-				setTimeout(abortController.abort.bind(abortController), options.timeout);
-			}
 			if (options.referrer) {
 				options.headers['Referer'] = options.referrer;
 			}
@@ -363,6 +358,17 @@ Zotero.HTTP = new function() {
 				});
 			if (replaceHeaders.length) {
 				DNRRuleID = await Zotero.WebRequestIntercept.replaceHeaders(url, replaceHeaders);
+			}
+			
+			let abortController = null;
+			let resetTimeout = () => {};
+			if (options.timeout) {
+				abortController = new AbortController();
+				resetTimeout = () => {
+					clearTimeout(timeoutID);
+					timeoutID = setTimeout(() => abortController.abort(), options.timeout);
+				};
+				resetTimeout();
 			}
 			try {
 				let fetchOptions = {
@@ -405,21 +411,30 @@ Zotero.HTTP = new function() {
 				}
 			}
 			
+			resetTimeout();
 			let responseData;
-			if (options.responseType == 'arraybuffer') {
-				responseData = await response.arrayBuffer();
+			try {
+				responseData = await Zotero.HTTP._readFetchBody(response, resetTimeout);
 			}
-			else if (options.responseType == 'json') {
-				responseData = await response.text();
-				try {
-					responseData = JSON.parse(responseData);
+			catch (e) {
+				if (e.name == 'AbortError') {
+					throw new Zotero.HTTP.TimeoutError(url, options.timeout);
 				}
-				catch (e) {
-					Zotero.debug(`HTTP: Failed to parse JSON from ${method} ${url}`);
-				}
+				throw e;
+			}
+			if (options.responseType == 'arraybuffer') {
+				responseData = responseData.buffer;
 			}
 			else {
-				responseData = await response.text();
+				responseData = new TextDecoder().decode(responseData);
+				if (options.responseType == 'json') {
+					try {
+						responseData = JSON.parse(responseData);
+					}
+					catch (e) {
+						Zotero.debug(`HTTP: Failed to parse JSON from ${method} ${url}`);
+					}
+				}
 			}
 
 			if (options.debug && (options.responseType === 'json' || options.responseType === 'text')) {
@@ -458,6 +473,7 @@ Zotero.HTTP = new function() {
 			return response;
 		}
 		finally {
+			clearTimeout(timeoutID);
 			Zotero.Connector_Browser.setKeepServiceWorkerAlive(false);
 		}
 	};
@@ -573,8 +589,37 @@ Zotero.HTTP = new function() {
 	 */
 	this._attachHandlers = function(url, xmlhttp, options) {
 		var deferred = Zotero.Promise.defer();
-		xmlhttp.onload = () => deferred.resolve(xmlhttp);
+		let timeoutID = null;
+		let timedOut = false;
+		if (options.timeout) {
+			let resetTimeout = () => {
+				clearTimeout(timeoutID);
+				timeoutID = setTimeout(() => {
+					timedOut = true;
+					xmlhttp.abort();
+				}, options.timeout);
+			};
+			xmlhttp.onloadstart = resetTimeout;
+			xmlhttp.onreadystatechange = () => {
+				if (xmlhttp.readyState == XMLHttpRequest.HEADERS_RECEIVED) {
+					resetTimeout();
+				}
+			};
+			xmlhttp.onprogress = resetTimeout;
+			// Don't listen on xmlhttp.upload: it triggers CORS preflights
+		}
+		xmlhttp.onload = () => {
+			clearTimeout(timeoutID);
+			deferred.resolve(xmlhttp);
+		};
 		xmlhttp.onerror = xmlhttp.onabort = function() {
+			clearTimeout(timeoutID);
+			if (timedOut) {
+				var e = new Zotero.HTTP.TimeoutError(url, options.timeout);
+				Zotero.logError(e);
+				deferred.reject(e);
+				return;
+			}
 			var e = new Zotero.HTTP.StatusError(xmlhttp, url, ['', 'text'].includes(xmlhttp.responseType) ? xmlhttp.responseText : undefined);
 			if (options.successCodes === false) {
 				deferred.resolve(xmlhttp);
@@ -582,12 +627,36 @@ Zotero.HTTP = new function() {
 				deferred.reject(e);
 			}
 		};
-		xmlhttp.ontimeout = function() {
-			var e = new Zotero.HTTP.TimeoutError(url, xmlhttp.timeout);
-			Zotero.logError(e);
-			deferred.reject(e);
-		};
 		return deferred.promise;
+	};
+
+	this._readFetchBody = async function (response, onData) {
+		if (!response.body) {
+			return new Uint8Array(0);
+		}
+		let reader = response.body.getReader();
+		let chunks = [];
+		let length = 0;
+		while (true) {
+			let { done, value } = await reader.read();
+			if (done) break;
+			if (!value.byteLength) continue;
+			onData?.();
+			chunks.push(value);
+			length += value.byteLength;
+		}
+		if (chunks.length == 1
+				&& chunks[0].byteOffset == 0
+				&& chunks[0].byteLength == chunks[0].buffer.byteLength) {
+			return chunks[0];
+		}
+		let data = new Uint8Array(length);
+		let offset = 0;
+		for (let chunk of chunks) {
+			data.set(chunk, offset);
+			offset += chunk.byteLength;
+		}
+		return data;
 	};
 
 	/**

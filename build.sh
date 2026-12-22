@@ -112,10 +112,7 @@ ITEM_IMAGES="$EXTENSION_SKIN_DIR/item-type/16/light/*2x.svg"
 COLLECTION_IMAGES="$EXTENSION_SKIN_DIR/collection-tree/16/light/collection.svg \
 		$EXTENSION_SKIN_DIR/collection-tree/16/light/library.svg"
 TOOLBAR_IMAGES="`ls $CWD/icons/*.svg $CWD/icons/badged/*.svg | grep -v '@2x'`"
-NO_PROGRESS_WINDOW_TOOLBAR_IMAGES="$EXTENSION_SKIN_DIR/16/universal/cross.svg \
-	$EXTENSION_SKIN_DIR/16/universal/tick.svg \
-	$EXTENSION_SKIN_DIR/16/light/loading.svg \
-	$EXTENSION_SKIN_DIR/16/dark/loading.svg"
+PROGRESS_WINDOW_ERROR_IMAGE="$EXTENSION_SKIN_DIR/16/universal/cross.svg"
 
 CONNECTOR_COMMON_IMAGES="$SRCDIR/common/images/*"
 IMAGES="$EXTENSION_SKIN_DIR/progress_arcs.png"
@@ -280,24 +277,21 @@ function makeToolbarIcons {
 	fi
 	
 	local style_file=`mktemp`
-	for f in $COLLECTION_IMAGES $TOOLBAR_IMAGES $NO_PROGRESS_WINDOW_TOOLBAR_IMAGES; do
+	for f in $COLLECTION_IMAGES $TOOLBAR_IMAGES $PROGRESS_WINDOW_ERROR_IMAGE; do
 		# Use the @2x version, if there is one, for the larger sizes
 		local f_2x="${f/.svg/@2x.svg}"
 		if [ ! -f "$f_2x" ]; then
 			f_2x="$f"
 		fi
 		
-		# The universal tick and cross icons use context-fill, so give them a color
+		# The universal cross icon uses context-fill, so give it a color
 		local name=`basename "$f" .svg`
 		local dir=`dirname "$f"`
 		if [ "`basename "$dir"`" == "dark" ]; then
 			name="$name-dark"
 		fi
 		local style_opt=""
-		if [ "$name" == "tick" ]; then
-			echo 'path { fill: #39bf68; }' > "$style_file"
-			style_opt="-s $style_file"
-		elif [ "$name" == "cross" ]; then
+		if [ "$name" == "cross" ]; then
 			echo 'path { fill: #db2c3a; }' > "$style_file"
 			style_opt="-s $style_file"
 		fi

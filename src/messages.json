@@ -90,16 +90,6 @@
 		"message": "Save to $1 ($2)",
 		"description": "$1 is the client name (e.g., Zotero); $2 is the name of a translator"
 	},
-	"browserAction_saving": {
-		"message": "Saving…"
-	},
-	"browserAction_saved": {
-		"message": "Saved!"
-	},
-	"browserAction_saveFailed": {
-		"message": "Saving failed. Is $1 running?",
-		"description": "$1 is the client name (e.g., Zotero)"
-	},
 	"contextMenu_saveWithNote": {
 		"message": "Create $1 Item and Note from Selection",
 		"description": "$1 is the client name (e.g., Zotero)"

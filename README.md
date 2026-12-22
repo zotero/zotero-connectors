@@ -7,13 +7,14 @@
 1. `git clone https://github.com/zotero/zotero-connectors.git`
 1. `cd zotero-connectors`
 1. `git submodule update --init`
+1. `git -C src/utilities submodule update --init`
 1. `npm install`
 1. `./build.sh -d`
 
 The connectors are built in `build/`.
 
-The build needs only the top-level submodules, so `git submodule update --init`
-(without `--recursive`) is enough.
+The build needs only the top-level submodules and the schema submodule within
+`src/utilities`, so `--recursive` isn't necessary.
 
 ### Updating SingleFile Core
 

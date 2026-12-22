@@ -13,6 +13,3 @@
 [submodule "src/utilities"]
 	path = src/utilities
 	url = https://github.com/zotero/utilities.git
-[submodule "src/zotero-schema"]
-	path = src/zotero-schema
-	url = https://github.com/zotero/zotero-schema

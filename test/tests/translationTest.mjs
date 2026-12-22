@@ -668,6 +668,35 @@ describe("Translation", function() {
 		});
 	});
 
+	describe("CSL JSON import", function() {
+		var tab = new Tab();
+		
+		before(async function () {
+			await tab.init(getExtensionURL('test/data/journalArticle-single.html'));
+		});
+		
+		after(async function () {
+			await tab.close();
+		});
+		
+		it('keeps type-specific fields', async function () {
+			let [dataset, article] = await tab.run(() => {
+				return [
+					{ type: 'dataset', title: 'A', version: 'v1.0' },
+					{ type: 'article-journal', title: 'B', PMID: '123' }
+				].map((cslItem) => {
+					let item = { creators: [], notes: [], tags: [] };
+					Zotero.Utilities.Item.itemFromCSLJSON(item, cslItem);
+					return item;
+				});
+			});
+			assert.equal(dataset.itemType, 'dataset');
+			assert.equal(dataset.versionNumber, 'v1.0');
+			assert.equal(article.itemType, 'journalArticle');
+			assert.equal(article.PMID, '123');
+		});
+	});
+
 	describe("In a child frame", function() {
 		describe('Detection', function() {
 			it('Sets the frame with higher priority translator as the translation target', async function() {

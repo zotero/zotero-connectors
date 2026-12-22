@@ -280,9 +280,12 @@ function processFile() {
 				file.contents = Buffer.from(contents);
 				break;
 			case 'schema.js': {
+				// This is injected into every page, so include only what Zotero.Schema.init() uses.
+				// TODO: Add `itemTypes` and the en-US creator type names when replacing
+				// zoteroTypeSchemaData.js (https://github.com/zotero/zotero-connectors/issues/427)
 				file.contents = Buffer.from(file.contents.toString()
 					.replace("/*ZOTERO_SCHEMA*/",
-						JSON.stringify(schemaJSON)
+						JSON.stringify({ csl: schemaJSON.csl })
 					));
 				break;
 			}

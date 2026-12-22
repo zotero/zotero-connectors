@@ -77,10 +77,10 @@ Zotero.Connector_Types = new function() {
 			this.schemaType = "itemTypes";
 			Zotero.CachedTypes.call(this);
 			
-			this.getImageSrc = function(idOrName) {
+			this.getImageSrc = function(idOrName, forToolbar = Zotero.isBackground) {
 				var itemType = Zotero.Connector_Types["itemTypes"][idOrName];
 				var icon = itemType ? itemType[6]/* icon */ : idOrName + '@2x.svg';
-				if (Zotero.isBackground) {
+				if (forToolbar) {
 					// SVG not supported in toolbar, we use pngs rendered at build time.
 					// See makeToolbarIcons in build.sh for the naming scheme
 					icon = icon.replace('@2x', '');

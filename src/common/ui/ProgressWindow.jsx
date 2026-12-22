@@ -51,6 +51,15 @@ function getParent(rows, id) {
 	}
 }
 
+function getLibraryID(rows, target) {
+	let row = target && rows?.find(r => r.id == target.id);
+	if (!row || row.level === undefined) return null;
+	while (row && row.level > 0) {
+		row = getParent(rows, row.id);
+	}
+	return row?.id || null;
+}
+
 Zotero.UI.ProgressWindow = class ProgressWindow extends React.PureComponent {
 	constructor(props) {
 		super(props);
@@ -206,6 +215,7 @@ Zotero.UI.ProgressWindow = class ProgressWindow extends React.PureComponent {
 			
 			// Expand to selected node
 			this.expandToTarget(targets, target);
+			this.currentLibraryID = getLibraryID(targets, target);
 
 			// Record which rows are expanded so they're not collapsed in setFilter()
 			for (let row of targets) {
@@ -489,18 +499,12 @@ Zotero.UI.ProgressWindow = class ProgressWindow extends React.PureComponent {
 		var target = this.state.targets.find(row => row.id == id);
 		// Record the library the current target belongs to - it is used to
 		// pick the right tags for autocompletion
-		let selectedLibrary = null;
-		if (target && target.level !== undefined)  {
-			selectedLibrary = target;
-			while (selectedLibrary && selectedLibrary.level > 0) {
-				selectedLibrary = getParent(this.state.targets, selectedLibrary.id);
-			}
-		}
+		let selectedLibraryID = getLibraryID(this.state.targets, target);
 		// Clear selected tags if the library changes since another group
 		// may have completely different tags
 		let selectedTags = this.state.selectedTags;
-		if (selectedLibrary && selectedLibrary.id !== this.currentLibraryID) {
-			this.currentLibraryID = selectedLibrary.id;
+		if (selectedLibraryID && selectedLibraryID !== this.currentLibraryID) {
+			this.currentLibraryID = selectedLibraryID;
 			// If the library has no tags (likely because the older version of Zotero)
 			// did not send them over, do not clear the tags
 			if ((this.existingTags[this.currentLibraryID] || []).length) {

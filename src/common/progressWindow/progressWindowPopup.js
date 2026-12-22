@@ -27,7 +27,7 @@
  * Drives the progress window when it's displayed in the extension button popup on pages where
  * the in-page progress window can't be injected (Firefox PDFs and CSP-sandboxed pages), taking
  * the role of progressWindow_inject.js. The save itself runs in the background page
- * (Zotero.ProgressWindowPopup in saveWithoutProgressWindow.js), so that it continues if the popup
+ * (Zotero.ProgressWindowPopup in saveWithExtensionPopup.js), so that it continues if the popup
  * is closed, and reopening the popup shows the same save.
  */
 Zotero.ProgressWindowPopupView = new function () {

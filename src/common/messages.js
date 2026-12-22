@@ -215,7 +215,7 @@ var MESSAGES = {
 		bringToFront: true
 	},
 	// Progress window in the extension button popup (Firefox PDFs and CSP-sandboxed pages),
-	// see saveWithoutProgressWindow.js
+	// see saveWithExtensionPopup.js
 	ProgressWindowPopup: {
 		getSession: true,
 		waitForSave: true,

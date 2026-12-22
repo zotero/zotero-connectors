@@ -146,7 +146,7 @@ var backgroundIncludeBrowserExt = backgroundInclude.concat([
 	'hostPermissions.js',
 	'webRequestIntercept.js',
 	'contentTypeHandler.js',
-	'saveWithoutProgressWindow.js',
+	'saveWithExtensionPopup.js',
 	'messagingGeneric.js',
 	'browserAttachmentMonitor/browserAttachmentMonitor.js',
 	'translateHost/translateHostFunctionOverrides.js',

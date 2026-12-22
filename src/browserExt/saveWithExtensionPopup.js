@@ -97,7 +97,7 @@ function isCSPSandboxedWithoutScripts(csp) {
  * @param {Object} [session] - Progress window popup session (see Zotero.ProgressWindowPopup)
  * 	that is updated with the save progress
  */
-Zotero.Utilities.saveWithoutProgressWindow = async function (tab, url, session) {
+Zotero.Utilities.saveWithExtensionPopup = async function (tab, url, session) {
 	let tabInfo = Zotero.Connector_Browser.getTabInfo(tab.id);
 	const pdf = tabInfo.isPDF;
 	
@@ -307,7 +307,7 @@ Zotero.ProgressWindowPopup = new function () {
 					updatePromise: null
 				};
 				sessions.set(tabId, session);
-				session.promise = Zotero.Utilities.saveWithoutProgressWindow(tab, url, session);
+				session.promise = Zotero.Utilities.saveWithExtensionPopup(tab, url, session);
 			}
 		}
 		return serialize(session);

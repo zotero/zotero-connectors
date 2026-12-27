@@ -197,6 +197,103 @@ describe("ItemSaver Background", function() {
 			});
 		});
 
+		describe('When HTTP.request is redirected to the SSRN sign-up page', function() {
+			const noticeURL = 'https://papers.ssrn.com/sol3/Data_Integrity_Notice.cfm?abid=1234567&type=1';
+			const pdfURL = 'https://papers.ssrn.com/sol3/Delivery.cfm/1234567.pdf?abstractid=1234567';
+
+			beforeEach(async function() {
+				attachment.url = 'https://papers.ssrn.com/sol3/Delivery.cfm?abstractid=1234567&mirid=1';
+
+				await background(function(noticeURL, pdfURL) {
+					Zotero.BotBypass.isUrlWhitelisted.returns(false);
+					Zotero.BotBypass.passJSDetectionViaWindowPrompt.resolves(pdfURL);
+					Zotero.HTTP.request.onFirstCall().resolves({
+						response: new ArrayBuffer(512),
+						responseURL: noticeURL,
+						status: 200,
+						getResponseHeader: () => null
+					});
+					Zotero.Utilities.Connector.getContentTypeFromXHR.onFirstCall().returns({
+						contentType: 'text/html'
+					});
+				}, noticeURL, pdfURL);
+			});
+
+			it('should show the sign-up page in a window and save the resulting PDF', async function() {
+				const result = await background(async function(attachment, mockTab) {
+					const result = await Zotero.ItemSaver._fetchAttachment(attachment, mockTab);
+					return {
+						byteLength: result.byteLength,
+						attachmentURL: attachment.url,
+						iframeCalled: Zotero.BotBypass.passJSDetectionViaHiddenIframe.called,
+						windowURLs: Zotero.BotBypass.passJSDetectionViaWindowPrompt.args.map(args => args[0]),
+						windowTimeout: Zotero.BotBypass.passJSDetectionViaWindowPrompt.firstCall.args[2],
+						requestURLs: Zotero.HTTP.request.args.map(args => args[1]),
+					};
+				}, attachment, mockTab);
+
+				assert.equal(result.byteLength, 1024);
+				assert.isFalse(result.iframeCalled);
+				// Zotero should store the original URL and not the one the window ended up at
+				assert.equal(result.attachmentURL, attachment.url);
+				assert.deepEqual(result.windowURLs, [noticeURL]);
+				// The user needs more time than the default of 1 minute,
+				// but Chrome can stop a service worker that spends over 5 minutes on one event
+				assert.isAbove(result.windowTimeout, 60e3);
+				assert.isBelow(result.windowTimeout, 5 * 60e3);
+				assert.deepEqual(result.requestURLs, [attachment.url, pdfURL]);
+			});
+
+			it('should not open a second window if the sign-up page is returned again', async function() {
+				const result = await background(async function(attachment, mockTab, noticeURL) {
+					Zotero.HTTP.request.resolves({
+						response: new ArrayBuffer(512),
+						responseURL: noticeURL,
+						status: 200,
+						getResponseHeader: () => null
+					});
+					Zotero.Utilities.Connector.getContentTypeFromXHR.returns({
+						contentType: 'text/html'
+					});
+
+					let error;
+					try {
+						await Zotero.ItemSaver._fetchAttachment(attachment, mockTab);
+					}
+					catch (e) {
+						error = e.message;
+					}
+					return {
+						error,
+						windowCount: Zotero.BotBypass.passJSDetectionViaWindowPrompt.callCount,
+						requestCount: Zotero.HTTP.request.callCount,
+					};
+				}, attachment, mockTab, noticeURL);
+
+				assert.include(result.error, 'Attachment MIME type text/html does not match specified type application/pdf');
+				assert.equal(result.windowCount, 1);
+				assert.equal(result.requestCount, 2);
+			});
+
+			it('should fail without another request if the window does not lead to a PDF', async function() {
+				const result = await background(async function(attachment, mockTab) {
+					Zotero.BotBypass.passJSDetectionViaWindowPrompt.rejects(new Error('Attachment monitor timed out'));
+
+					let error;
+					try {
+						await Zotero.ItemSaver._fetchAttachment(attachment, mockTab);
+					}
+					catch (e) {
+						error = e.message;
+					}
+					return { error, requestCount: Zotero.HTTP.request.callCount };
+				}, attachment, mockTab);
+
+				assert.equal(result.error, 'Attachment monitor timed out');
+				assert.equal(result.requestCount, 1);
+			});
+		});
+
 		describe('When HTTP.request returns 403', function() {
 			it('should attempt bot bypass', async function() {
 				attachment.url = 'https://sciencedirect.com/test.pdf';

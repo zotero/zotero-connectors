@@ -212,7 +212,7 @@ Zotero.ItemSaver._createServerAttachmentItem = async function(attachment) {
 	return response.success[0];
 },
 
-Zotero.ItemSaver._fetchAttachment = async function(attachment, tab, attemptBotProtectionBypass=true) {
+Zotero.ItemSaver._fetchAttachment = async function(attachment, tab, { attemptBotProtectionBypass=true }={}) {
 	let options = { responseType: "arraybuffer", timeout: 60000, successCodes: false };
 	let cookies;
 	try {
@@ -268,6 +268,25 @@ Zotero.ItemSaver._fetchAttachment = async function(attachment, tab, attemptBotPr
 		return Zotero.BotBypass.bypassAmazonCaptcha(attachment, options)
 	}
 	
+	if (Zotero.BotBypass.isInterstitialResponse(xhr)) {
+		// Skip the hidden iframe that we try below for other sites,
+		// because the user has to click something on the page.
+		// Open the page that the site redirected to (xhr.responseURL), not attachment.url.
+		// The popup window never sends a referrer, because it starts on a page
+		// inside this browser extension (browserAttachmentMonitor.html), not on a website.
+		// Without the paper's landing page as the referrer,
+		// the Social Science Research Network redirects attachment.url back to that landing page.
+		let attachmentURL = await Zotero.BotBypass.waitForUserViaWindow(xhr.responseURL, tab);
+		// Download from attachmentURL, but don't store it in attachment.url,
+		// since it can be a signed URL that expires.
+		// If the site returns the same page again, fail instead of opening another popup window.
+		return this._fetchAttachment(
+			{ ...attachment, url: attachmentURL },
+			tab,
+			{ attemptBotProtectionBypass: false }
+		);
+	}
+
 	let originalUrl = attachment.url;
 	try {
 		let pdfURL = await Zotero.BotBypass.passJSDetectionViaHiddenIframe(attachment.url, tab);

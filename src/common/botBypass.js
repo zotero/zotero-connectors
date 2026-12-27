@@ -29,26 +29,20 @@ let BOT_BYPASS_WHITELISTED_DOMAINS = [
 	'ncbi.nlm.nih.gov', // PubMed
 ];
 
-// Pages that a site shows instead of an attachment until the user clicks something
-let INTERSTITIAL_PAGES = [
-	// Sign-up page of the Social Science Research Network,
-	// shown after unusual or repeated downloads.
-	// The user has to choose to sign in, register, or download without registration.
-	{ domain: 'ssrn.com', path: '/sol3/data_integrity_notice.cfm' },
-	// Landing page of a paper on the Social Science Research Network,
-	// with the paper's abstract and a "Download This Paper" button.
-	// The site can redirect our PDF request to this landing page,
-	// even when clicking "Download This Paper" there leads to the sign-up page above.
-	{ domain: 'ssrn.com', path: '/sol3/papers.cfm' },
+// Pages that a site shows instead of an attachment until the user clicks through,
+// such as by signing in or by choosing to download without an account
+let PAGES_REQUIRING_USER_ACTION = [
+	{ domain: 'ssrn.com', path: '/sol3/data_integrity_notice.cfm' }, // Social Science Research Network sign-up page
+	{ domain: 'ssrn.com', path: '/sol3/papers.cfm' }, // Social Science Research Network landing page for a paper
 ];
 
-// How long (in milliseconds) to keep a popup window open on one of the INTERSTITIAL_PAGES,
-// so that the user has time to sign in or register.
+// We open these pages in a popup window.
+// This is how long (in milliseconds) the user has to click through before we close it.
 // Keep this under 5 minutes, because Chrome can stop a service worker
 // that spends longer than that on one event.
 // Be sure to leave some room in the 5 minutes for the attachment requests
 // made before the popup window opens and after it closes.
-const INTERSTITIAL_TIMEOUT = 3 * 60e3;
+const USER_ACTION_TIMEOUT_MS = 3 * 60e3;
 
 let AMAZON_CAPTCHA_HEADERS = {
 	'x-amzn-waf-action': ['challenge', 'captcha'],
@@ -69,7 +63,7 @@ Zotero.BotBypass.canBotBypass = function(url, xhr) {
 	if (xhr && xhr.status === 404) {
 		return this.BYPASS_TYPE.NONE;
 	}
-	if (this.isInterstitialResponse(xhr) || this.isUrlWhitelisted(url)) {
+	if (this.isUserActionRequired(xhr) || this.isUrlWhitelisted(url)) {
 		return this.BYPASS_TYPE.FRAME_OR_WINDOW;
 	}
 	return this.BYPASS_TYPE.NONE;
@@ -86,11 +80,11 @@ Zotero.BotBypass.isAmazonCaptchaResponse = function(xhr) {
 	return false;
 };
 
-Zotero.BotBypass.isInterstitialResponse = function(xhr) {
+Zotero.BotBypass.isUserActionRequired = function(xhr) {
 	if (!xhr || !xhr.responseURL) return false;
 	return Object.keys(Zotero.Proxies.getPotentialProxies(xhr.responseURL)).some((url) => {
 		const { hostname, pathname } = new URL(url);
-		return INTERSTITIAL_PAGES.some(({ domain, path }) => {
+		return PAGES_REQUIRING_USER_ACTION.some(({ domain, path }) => {
 			return (hostname === domain || hostname.endsWith('.' + domain))
 				&& pathname.toLowerCase() === path;
 		});
@@ -189,8 +183,8 @@ Zotero.BotBypass.passJSDetectionViaHiddenIframe = async function(url, tab) {
 	}
 };
 
-Zotero.BotBypass.waitForUserViaWindow = Zotero.Utilities.Connector.keepServiceWorkerAliveFunction(function(url, tab) {
-	return this.passJSDetectionViaWindowPrompt(url, tab, INTERSTITIAL_TIMEOUT);
+Zotero.BotBypass.waitForUserActionViaWindow = Zotero.Utilities.Connector.keepServiceWorkerAliveFunction(function(url, tab) {
+	return this.passJSDetectionViaWindowPrompt(url, tab, USER_ACTION_TIMEOUT_MS);
 });
 
 Zotero.BotBypass.passJSDetectionViaWindowPrompt = async function(url, tab, timeoutMs) {

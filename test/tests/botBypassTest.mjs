@@ -63,14 +63,14 @@ describe('BotBypass', function() {
 		});
 	});
 
-	describe('isInterstitialResponse', function() {
+	describe('isUserActionRequired', function() {
 		async function getResults(...responseURLs) {
 			return background(function(responseURLs) {
-				return responseURLs.map(responseURL => Zotero.BotBypass.isInterstitialResponse({ responseURL }));
+				return responseURLs.map(responseURL => Zotero.BotBypass.isUserActionRequired({ responseURL }));
 			}, responseURLs);
 		}
 
-		it('should return true for the SSRN sign-up and landing pages', async function() {
+		it('should return true for pages that require user action', async function() {
 			assert.deepEqual(await getResults(
 				'https://papers.ssrn.com/sol3/Data_Integrity_Notice.cfm?abid=1234567&type=1',
 				'https://papers.ssrn.com/sol3/papers.cfm?abstract_id=1234567'

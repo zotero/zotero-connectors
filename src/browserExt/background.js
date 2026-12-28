@@ -821,7 +821,7 @@ Zotero.Connector_Browser = new function() {
 			browser.contextMenus.create({
 				id: saveMenuID,
 				title: `${Zotero.getString('general_saveTo', ZOTERO_CONFIG.CLIENT_NAME)}`,
-				contexts: [...buttonContext, 'page', 'selection']
+				contexts: _getContextMenuContexts([...buttonContext, 'page', 'selection'])
 			});
 		}
 		
@@ -1031,19 +1031,30 @@ Zotero.Connector_Browser = new function() {
 		});
 	}
 
+	// Safari users rely on the page context menu to access Connector preferences.
+	// Keep its menus unchanged. On other browsers, this pref affects only page
+	// menus: toolbar-button menus and tab menus remain available.
+	function _showPageContextMenu() {
+		return Zotero.isSafari || Zotero.Prefs.get('showPageContextMenu');
+	}
+
+	function _getContextMenuContexts(contexts) {
+		return _showPageContextMenu() ? contexts : [...buttonContext];
+	}
+
 	function _showTranslatorContextMenuItem(translators, parentID) {
 		for (var i = 0; i < translators.length; i++) {
 			browser.contextMenus.create({
 				id: "zotero-context-menu-translator-save-" + i,
 				title: _getTranslatorLabel(translators[i]),
 				parentId: parentID,
-				contexts: ['page', ...buttonContext]
+				contexts: _getContextMenuContexts(['page', ...buttonContext])
 			});
 		}
 	}
 
 	function _showNoteContextMenuItems(translators, parentID) {
-		if (translators[0].itemType == "multiple") return;
+		if (!_showPageContextMenu() || translators[0].itemType == "multiple") return;
 		browser.contextMenus.create({
 			id: "zotero-context-menu-translator-save-with-selection-note",
 			title: Zotero.getString('contextMenu_saveWithNote', ZOTERO_CONFIG.CLIENT_NAME),
@@ -1058,13 +1069,13 @@ Zotero.Connector_Browser = new function() {
 			id: "zotero-context-menu-webpage-withSnapshot-save",
 			title: Zotero.getString('browserAction_saveWebpageWithSnapshot', ZOTERO_CONFIG.CLIENT_NAME),
 			parentId: parentID,
-			contexts: ['page', ...buttonContext]
+			contexts: _getContextMenuContexts(['page', ...buttonContext])
 		}));
 		fns.push(() => browser.contextMenus.create({
 			id: "zotero-context-menu-webpage-withoutSnapshot-save",
 			title: Zotero.getString('browserAction_saveWebpageWithoutSnapshot', ZOTERO_CONFIG.CLIENT_NAME),
 			parentId: parentID,
-			contexts: ['page', ...buttonContext]
+			contexts: _getContextMenuContexts(['page', ...buttonContext])
 		}));
 		// Swap order if automatic snapshots disabled
 		let withSnapshot = Zotero.Connector.isOnline ? Zotero.Connector.prefs.automaticSnapshots :
@@ -1080,7 +1091,7 @@ Zotero.Connector_Browser = new function() {
 			id: "zotero-context-menu-pdf-save",
 			title: Zotero.getString('browserAction_savePDF', ZOTERO_CONFIG.CLIENT_NAME),
 			parentId: parentID,
-			contexts: ['all']
+			contexts: _getContextMenuContexts(['all'])
 		});
 	}
 
@@ -1089,7 +1100,7 @@ Zotero.Connector_Browser = new function() {
 		browser.contextMenus.create({
 			id: parentID,
 			title: Zotero.getString("reloadViaProxy"),
-			contexts: ['page', ...buttonContext]
+			contexts: _getContextMenuContexts(['page', ...buttonContext])
 		});
 
 		var i = 0;
@@ -1099,7 +1110,7 @@ Zotero.Connector_Browser = new function() {
 				id: `zotero-context-menu-proxy-reload-${i++}`,
 				title: Zotero.getString("reloadVia", name),
 				parentId: parentID,
-				contexts: ['page', ...buttonContext]
+				contexts: _getContextMenuContexts(['page', ...buttonContext])
 			});
 		}
 	}
@@ -1110,8 +1121,10 @@ Zotero.Connector_Browser = new function() {
 		browser.contextMenus.create({
 			id: `zotero-context-menu-copy-unproxied-url`,
 			title: Zotero.getString('copyUnproxiedPageURL'),
-			contexts: ['page', ...buttonContext]
+			contexts: _getContextMenuContexts(['page', ...buttonContext])
 		});
+		if (!_showPageContextMenu()) return;
+
 		for (let proxy of Zotero.Proxies.proxies) {
 			let proxyHostname = proxy.toDisplayName();
 			if (url.includes(proxyHostname)) {
@@ -1137,12 +1150,12 @@ Zotero.Connector_Browser = new function() {
 		browser.contextMenus.create({
 			type: "separator",
 			id: "zotero-context-menu-pref-separator",
-			contexts: ['page', ...buttonContext]
+			contexts: _getContextMenuContexts(['page', ...buttonContext])
 		});
 		browser.contextMenus.create({
 			id: "zotero-context-menu-preferences",
 			title: Zotero.getString('general_preferences'),
-			contexts: ['page', ...buttonContext]
+			contexts: _getContextMenuContexts(['page', ...buttonContext])
 		});
 	}
 	

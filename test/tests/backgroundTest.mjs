@@ -118,6 +118,97 @@ describe('Connector_Browser', function() {
 		});
 	});
 	
+	describe('#_updateExtensionUI()', function() {
+		it('supports disabling page context menus without disabling save-button menus', async function() {
+			let result = await background(async function() {
+				let sandbox = sinon.createSandbox();
+				let proxies = Zotero.Proxies.proxies;
+				let isSafari = Zotero.isSafari;
+				let pref = Zotero.Prefs.getDefault().showPageContextMenu;
+				let showPageContextMenu = pref;
+				let prefGet = Zotero.Prefs.get;
+				let menus = [];
+				let tabInfo = {};
+				let isProxied = false;
+				let tab = { id: 123, active: true, url: 'https://example.test.proxy.test/article' };
+				let translator = { label: 'Test Translator', itemType: 'journalArticle' };
+				try {
+					sandbox.stub(Zotero.Prefs, 'get').callsFake(name => {
+						if (name == 'showPageContextMenu') return showPageContextMenu;
+						if (name == 'firstUse') return false;
+						return prefGet.call(Zotero.Prefs, name);
+					});
+					sandbox.stub(Zotero.Connector_Browser, 'getTabInfo').callsFake(() => tabInfo);
+					sandbox.stub(Zotero.Proxies, 'proxyToProper').callsFake(() => isProxied ? 'https://example.test/article' : false);
+					Zotero.Proxies.proxies = [{ toDisplayName: () => 'proxy.test' }];
+					sandbox.stub(Zotero.ProgressWindowPopup, 'isEnabledForTab').returns(false);
+					sandbox.stub(browser.action, 'setPopup');
+					sandbox.stub(browser.action, 'setIcon');
+					sandbox.stub(browser.action, 'setTitle');
+					sandbox.stub(browser.action, 'enable');
+					sandbox.stub(browser.contextMenus.onClicked, 'hasListener').returns(true);
+					sandbox.stub(browser.contextMenus, 'removeAll').callsFake(() => { menus = []; });
+					sandbox.stub(browser.contextMenus, 'create').callsFake(menu => menus.push(menu));
+
+					async function update(show, info, proxied = false) {
+						showPageContextMenu = show;
+						tabInfo = info;
+						isProxied = proxied;
+						await Zotero.Connector_Browser._updateExtensionUI(tab);
+						return menus;
+					}
+
+					let enabled = await update(pref, { translators: [translator] });
+					let disabled = await update(false, { translators: [translator] });
+					let generic = await update(false, { translators: [] });
+					let pdf = await update(false, { isPDF: true });
+					let pdfWithTranslator = await update(false, { isPDF: true, translators: [translator] });
+					let proxiedEnabled = await update(true, { translators: [translator] }, true);
+					let proxiedDisabled = await update(false, { translators: [translator] }, true);
+					let reenabled = await update(true, { translators: [translator] });
+					Zotero.isSafari = true;
+					let safariEnabled = await update(true, { translators: [translator] });
+					let safariDisabled = await update(false, { translators: [translator] });
+					return { pref, enabled, disabled, generic, pdf, pdfWithTranslator,
+						proxiedEnabled, proxiedDisabled, reenabled, safariEnabled, safariDisabled };
+				}
+				finally {
+					sandbox.restore();
+					Zotero.Proxies.proxies = proxies;
+					Zotero.isSafari = isSafari;
+				}
+			});
+
+			const getMenu = (menus, id) => menus.find(menu => menu.id == 'zotero-context-menu-' + id);
+			assert.isTrue(result.pref);
+			assert.include(getMenu(result.enabled, 'save-menu').contexts, 'page');
+			assert.include(getMenu(result.enabled, 'translator-save-with-selection-note').contexts, 'selection');
+			assert.deepEqual(result.reenabled, result.enabled);
+			for (let menus of [result.disabled, result.generic, result.pdf, result.pdfWithTranslator, result.proxiedDisabled]) {
+				for (let menu of menus) {
+					assert.isTrue(menu.contexts.every(context => ['browser_action', 'action', 'tab'].includes(context)));
+					if (menu.parentId) {
+						let parent = menus.find(candidate => candidate.id == menu.parentId);
+						assert.exists(parent);
+						assert.includeMembers(parent.contexts, menu.contexts);
+					}
+				}
+			}
+			assert.include(getMenu(result.disabled, 'translator-save-0').contexts, 'action');
+			assert.exists(getMenu(result.disabled, 'webpage-withSnapshot-save'));
+			assert.exists(getMenu(result.disabled, 'webpage-withoutSnapshot-save'));
+			assert.exists(getMenu(result.disabled, 'proxy-reload-0'));
+			assert.notExists(getMenu(result.disabled, 'translator-save-with-selection-note'));
+			assert.exists(getMenu(result.generic, 'webpage-withSnapshot-save'));
+			assert.exists(getMenu(result.pdf, 'pdf-save'));
+			assert.exists(getMenu(result.pdfWithTranslator, 'pdf-save'));
+			assert.exists(getMenu(result.proxiedEnabled, 'copy-unproxied-link'));
+			assert.notExists(getMenu(result.proxiedDisabled, 'copy-unproxied-link'));
+			assert.exists(getMenu(result.proxiedDisabled, 'copy-unproxied-url'));
+			assert.deepEqual(result.safariDisabled, result.safariEnabled);
+		});
+	});
+
 	describe('onPDFFrame', function() {
 		it('sets icon to PDF if no translators present', async function () {
 			try {

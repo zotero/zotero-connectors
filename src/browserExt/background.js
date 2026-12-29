@@ -1252,23 +1252,24 @@ Zotero.Connector_Browser = new function() {
 				Zotero.Connector_Browser._updateExtensionUI(tab);
 			});
 		}
-		else if(tabInfo.translators && tabInfo.translators.length) {
-			Zotero.Connector_Browser.saveWithTranslator(tab, 0, {fallbackOnFailure: true});
+		else if (Zotero.ProgressWindowPopup?.isEnabledForTab(tab)) {
+			Zotero.ProgressWindowPopup.save(tab.id);
 		}
 		else {
-			if (tabInfo.isPDF) {
-				Zotero.Connector_Browser.saveAsWebpage(
-					tab,
-					tabInfo.frameId,
-					{
-						snapshot: true
-					}
-				);
-			} else {
-				let withSnapshot = Zotero.Connector.isOnline ? Zotero.Connector.prefs.automaticSnapshots :
-					Zotero.Prefs.get('automaticSnapshots');
-				Zotero.Connector_Browser.saveAsWebpage(tab, 0, { snapshot: withSnapshot });
-			}
+			let hasTranslators = !!(tabInfo.translators && tabInfo.translators.length);
+			let withSnapshot = tabInfo.isPDF || (Zotero.Connector.isOnline
+				? Zotero.Connector.prefs.automaticSnapshots
+				: Zotero.Prefs.get('automaticSnapshots'));
+			Zotero.Messaging.sendMessage(
+				"defaultAction",
+				[
+					hasTranslators ? tabInfo.instanceID : null,
+					tab.title,
+					{ snapshot: withSnapshot }
+				],
+				tab,
+				hasTranslators ? null : (tabInfo.isPDF ? tabInfo.frameId : 0)
+			);
 		}
 	}
 

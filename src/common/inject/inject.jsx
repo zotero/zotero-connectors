@@ -130,6 +130,12 @@ Zotero.Inject = {
 	},
 	
 	_addMessageListeners() {
+		// add listener for toolbar button default action (reopen latest session or save)
+		Zotero.Messaging.addMessageListener("defaultAction", function(data) {
+			let targetInstanceID = data.shift();
+			if (targetInstanceID && targetInstanceID !== instanceID) return;
+			return Zotero.PageSaving.onDefaultAction(...data);
+		});
 		// add listener for translate message from background page
 		Zotero.Messaging.addMessageListener("translate", function(data) {
 			if (data.shift() !== instanceID) return;

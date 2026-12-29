@@ -119,15 +119,11 @@ let PageSaving = {
 		}
 	},
 
-	_initSession(translatorID, saveOptions) {
-		if (!saveOptions.resave && this.sessionDetails.id) {
-			return this.sessionDetails.id;
-		}
+	_initSession(saveOptions={}) {
 		const sessionID = Zotero.Utilities.randomString();
 		this.sessionDetails = {
 			id: sessionID,
 			url: document.location.href,
-			translatorID,
 			saveOptions
 		};
 		return sessionID;
@@ -137,19 +133,32 @@ let PageSaving = {
 		this.sessionDetails = {};
 	},
 
-	_shouldReopenProgressWindow(translatorID, options, itemType=null) {
-		// We have already saved something on this page
-		return this.sessionDetails.id
-			// Same page (no history push)
-			&& document.location.href == this.sessionDetails.url
-			// Same translator
-			&& translatorID == this.sessionDetails.translatorID
-			// Not a multiple page
-			&& itemType != 'multiple'
-			// Not "Create Zotero Item and Note from Selection"
-			&& !options.note
-			// Not from the context menu, which always triggers a resave
-			&& !options.resave
+	_reopenProgressWindow() {
+		if (this.sessionDetails.readOnly) {
+			return Zotero.Messaging.sendMessage("progressWindow.show", [
+				this.sessionDetails.id,
+				this.sessionDetails.headline,
+				true
+			]);
+		}
+		return Zotero.Messaging.sendMessage("progressWindow.show", [this.sessionDetails.id]);
+	},
+
+	/**
+	 * Entry point for clicking the Zotero toolbar button: reopens the latest session on this
+	 * page, or runs the default save action if none exists.
+	 */
+	async onDefaultAction(title=document.title, options={}) {
+		if (this.sessionDetails.id
+				&& document.location.href == this.sessionDetails.url
+				&& !this.sessionDetails.isMultiple) {
+			Zotero.debug(`PageSaving.onDefaultAction: Reopening popup`);
+			return this._reopenProgressWindow();
+		}
+		if (this.translators.length) {
+			return this.onTranslate(this.translators[0].translatorID, { fallbackOnFailure: true });
+		}
+		return this.onSaveAsWebpage([title, options]);
 	},
 
 	/**
@@ -302,7 +311,6 @@ let PageSaving = {
 	/**
 	 * Saves the website without a translator which creates a webpage item in Zotero
 	 * and optionally attaches the snapshot using SingleFile
-	 * @param sessionID
 	 * @param title
 	 * @param saveSnapshot
 	 * @returns {Promise<*>}
@@ -321,7 +329,6 @@ let PageSaving = {
 	
 	async _saveAsWebpage({ title, saveSnapshot } = {}) {
 		const sessionID = this.sessionDetails.id;
-		var translatorID = 'webpage' + (saveSnapshot ? 'WithSnapshot' : '');
 		var data = {
 			sessionID,
 			url: document.location.toString(),
@@ -358,11 +365,6 @@ let PageSaving = {
 			}
 
 			Zotero.Messaging.sendMessage("progressWindow.done", [true]);
-			Object.assign(this.sessionDetails, {
-				id: sessionID,
-				url: document.location.href,
-				translatorID
-			});
 			return result;
 		} catch (e) {
 			// Client unavailable
@@ -506,10 +508,6 @@ let PageSaving = {
 			}
 
 			Zotero.Messaging.sendMessage("progressWindow.done", [true]);
-			Object.assign(this.sessionDetails, {
-				id: sessionID,
-				url: document.location.href,
-			});
 		} catch (e) {
 			// Client unavailable
 			if (e.status === 0) {
@@ -540,24 +538,9 @@ let PageSaving = {
 		let translatorIndex = this.translators.findIndex(t => t.translatorID === translatorID);
 		let translator = this.translators[translatorIndex];
 		Zotero.debug(`PageSaving.onTranslate: Translating with ${translator.label}, ${JSON.stringify(options)}`);
-		
-		// Always resave if a different translator/mode
-		if (this.sessionDetails.translatorID && translatorID != this.sessionDetails.translatorID) {
-			options.resave = true;
-		}
-		
-		// In some cases, we just reopen the popup instead of saving again
-		if (this._shouldReopenProgressWindow(translatorID, options, translator.itemType)) {
-			Zotero.debug(`PageSaving.onTranslate: Reopening popup`);
-			return Zotero.Messaging.sendMessage("progressWindow.show", [this.sessionDetails.id]);
-		}
 
-		// Each save on multiple should be a new session (do not reopen the popup)
-		if (translator.itemType === 'multiple' && this.sessionDetails.id && !options.resave) {
-			options.resave = true;
-		}
-
-		const sessionID = this._initSession(translatorID, options);
+		const sessionID = this._initSession(options);
+		this.sessionDetails.isMultiple = translator.itemType === 'multiple';
 
 		// If we're likely to show the Select Items window, delay the opening of the
 		// popup until we've had a chance to hide it (which happens in the 'select'
@@ -628,21 +611,9 @@ let PageSaving = {
 
 		Zotero.debug(`PageSaving.onSaveAsWebpage: Saving webpage, ${JSON.stringify(options)}`);
 
-		var translatorID = 'webpage' + (options.snapshot ? 'WithSnapshot' : '');
 		options.snapshot = !!options.snapshot;
-		// Always resave if a different translator/mode
-		if (this.sessionDetails.translatorID && translatorID != this.sessionDetails.translatorID) {
-			options.resave = true;
-		}
-		
-		// In some cases, we just reopen the popup instead of saving again
-		if (this._shouldReopenProgressWindow(translatorID, options)) {
-			Zotero.debug(`PageSaving.onSaveAsWebpage: Reopening popup`);
-			return Zotero.Messaging.sendMessage("progressWindow.show", [this.sessionDetails.id]);
-		}
-		
-		var sessionID = this._initSession(translatorID, options);
-		return await this.saveAsWebpage({sessionID, title, snapshot: options.snapshot, resave: options.resave});
+		this._initSession(options);
+		return await this.saveAsWebpage({ title, snapshot: options.snapshot });
 	},
 
 	/**

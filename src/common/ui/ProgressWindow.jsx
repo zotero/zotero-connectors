@@ -1067,6 +1067,12 @@ Zotero.UI.ProgressWindow = class ProgressWindow extends React.PureComponent {
 		else if (err === "collectionNotEditable") {
 			contents = Zotero.getString('progressWindow_error_collectionNotEditable', ZOTERO_CONFIG.CLIENT_NAME);
 		}
+		else if (err === "noSelectedItem") {
+			contents = Zotero.getString('progressWindow_error_noSelectedItem', ZOTERO_CONFIG.CLIENT_NAME);
+		}
+		else if (err === "filesNotEditable") {
+			contents = Zotero.getString('progressWindow_error_filesNotEditable', ZOTERO_CONFIG.CLIENT_NAME);
+		}
 		else if (err === "clientRequired") {
 			contents = Zotero.getString('progressWindow_error_clientRequired', ZOTERO_CONFIG.CLIENT_NAME);
 		}

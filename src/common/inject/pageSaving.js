@@ -146,7 +146,7 @@ let PageSaving = {
 
 	/**
 	 * Entry point for clicking the Zotero toolbar button: reopens the latest session on this
-	 * page, or runs the default save action if none exists.
+	 * page (including attaches), or runs the default save action if none exists.
 	 */
 	async onDefaultAction(title=document.title, options={}) {
 		if (this.sessionDetails.id
@@ -614,6 +614,114 @@ let PageSaving = {
 		options.snapshot = !!options.snapshot;
 		this._initSession(options);
 		return await this.saveAsWebpage({ title, snapshot: options.snapshot });
+	},
+
+	/**
+	 * Attaches the current PDF or webpage snapshot directly to the item currently selected
+	 * in the Zotero client
+	 */
+	async onAttachToCurrentItem([ title=document.title, options={} ] = []) {
+		const prevSession = this.sessionDetails;
+		const sessionID = Zotero.Utilities.randomString();
+		const headline = Zotero.getString('progressWindow_attachingTo', ZOTERO_CONFIG.CLIENT_NAME);
+		Zotero.Messaging.sendMessage("progressWindow.show", [sessionID, headline, true]);
+
+		let progressItem;
+		try {
+			let { selectedItem } = await Zotero.Connector.ping();
+			if (!selectedItem) {
+				Zotero.Messaging.sendMessage("progressWindow.done", [
+					false,
+					selectedItem === null ? 'noSelectedItem' : 'upgradeClient'
+				]);
+				return;
+			}
+			if (selectedItem.filesEditable === false) {
+				Zotero.Messaging.sendMessage("progressWindow.done", [false, 'filesNotEditable']);
+				return;
+			}
+
+			this.sessionDetails = {
+				id: sessionID,
+				url: document.location.href,
+				headline,
+				readOnly: true
+			};
+
+			Zotero.Messaging.sendMessage("progressWindow.itemProgress", {
+				sessionID,
+				id: 1,
+				iconSrc: Zotero.ItemTypes.getImageSrc(selectedItem.itemType),
+				title: selectedItem.title,
+				progress: 100,
+				itemsLoaded: 1,
+				itemType: selectedItem.itemType
+			});
+
+			const isPDF = options.pdf || document.contentType === 'application/pdf';
+			let attachmentTitle = isPDF
+				? (title || new URL(document.location.href).pathname.split('/').pop())
+				: Zotero.getString('itemType_snapshot');
+			progressItem = {
+				sessionID,
+				id: 2,
+				parentItem: 1,
+				iconSrc: Zotero.ItemTypes.getImageSrc(isPDF ? 'attachment-pdf' : 'attachment-snapshot'),
+				title: attachmentTitle,
+				progress: 0,
+				itemType: Zotero.getString(isPDF ? 'itemType_pdf' : 'itemType_snapshot')
+			};
+			Zotero.Messaging.sendMessage("progressWindow.itemProgress", progressItem);
+
+			if (isPDF) {
+				let attachment = {
+					url: document.location.toString(),
+					mimeType: 'application/pdf',
+					title: attachmentTitle,
+					referrer: document.referrer,
+					targetItemID: selectedItem.id
+				};
+				await Zotero.ItemSaver.fetchAttachmentSafari(attachment);
+				await Zotero.ItemSaver.saveAttachmentToZotero(attachment, null);
+			}
+			else {
+				const snapshotContent = await Zotero.SingleFile.retrievePageData();
+				await Zotero.Connector.saveSingleFile(
+					{
+						method: "saveSingleFile",
+						headers: { "Content-Type": "application/json" }
+					},
+					{
+						targetItemID: selectedItem.id,
+						url: document.location.toString(),
+						title: title || document.location.toString(),
+						snapshotContent
+					}
+				);
+			}
+			Zotero.Messaging.sendMessage("progressWindow.itemProgress", { ...progressItem, progress: 100 });
+			Zotero.Messaging.sendMessage("progressWindow.done", [true]);
+		}
+		catch (e) {
+			this.sessionDetails = prevSession;
+			if (progressItem) {
+				Zotero.Messaging.sendMessage("progressWindow.itemProgress", { ...progressItem, progress: false });
+			}
+			let errorCode = 'unexpectedError';
+			if (e.name === 'Connector Communication Error' && e.status === 0) {
+				errorCode = 'clientRequired';
+			}
+			else if (e.value?.error === 'INVALID_ITEM') {
+				errorCode = 'noSelectedItem';
+			}
+			else if (e.value?.error === 'LIBRARY_FILES_NOT_EDITABLE') {
+				errorCode = 'filesNotEditable';
+			}
+			else {
+				Zotero.logError(e);
+			}
+			Zotero.Messaging.sendMessage("progressWindow.done", [false, errorCode]);
+		}
 	},
 
 	/**

@@ -74,14 +74,15 @@ Zotero.ProgressWindowPopupView = new function () {
 		}
 		let session = await Zotero.ProgressWindowPopup.getSession(tabId);
 		let wasDone = session.done;
+		let reopened = session.reopened;
 		showItems(session);
 		await updateHeadline(session);
 		if (!wasDone) {
-			session = await Zotero.ProgressWindowPopup.waitForSave(tabId);
+			session = await Zotero.ProgressWindowPopup.waitForSave(tabId, session.sessionID);
 			showItems(session);
 			// The page might have been saved somewhere else than initially shown, e.g. if the
 			// selected library was read-only
-			let targetChanged = !session.error && !userUpdated
+			let targetChanged = !session.attachToCurrentItem && !session.error && !userUpdated
 				&& (!shownTarget || shownTarget.id != session.target?.id);
 			if (session.savedToServer || targetChanged) {
 				await updateHeadline(session);
@@ -94,10 +95,10 @@ Zotero.ProgressWindowPopupView = new function () {
 		else {
 			sendToProgressWindow('willHide');
 		}
-		// Close automatically if the save finished while the popup was open, and when the mouse
-		// leaves it after that, like the in-page progress window. When reopening a finished save,
-		// only close when the mouse leaves.
-		if (!wasDone) {
+		// Close automatically when a save finishes while open or on initial open, and when the
+		// mouse leaves it after that, like the in-page progress window. When reopening a finished
+		// save, only close when the mouse leaves.
+		if (!wasDone || !reopened || session.error) {
 			startCloseTimer(session.error ? 8000 : 3000);
 		}
 		closeOnLeave = 2500;
@@ -156,6 +157,14 @@ Zotero.ProgressWindowPopupView = new function () {
 	 * Show the save target in the headline, with a selector if it can be changed
 	 */
 	async function updateHeadline(session) {
+		if (session.attachToCurrentItem) {
+			shownTarget = null;
+			setReadOnly(true);
+			sendToProgressWindow('changeHeadline', [
+				Zotero.getString('progressWindow_attachingTo', ZOTERO_CONFIG.CLIENT_NAME)
+			]);
+			return;
+		}
 		let response = null;
 		if (!session.savedToServer) {
 			response = await Zotero.ProgressWindowPopup.getTargets(tabId);

@@ -166,10 +166,14 @@ describe("ProgressWindow", function () {
 		afterEach(async function () {
 			await popupPage?.close().catch(() => {});
 			popupPage = null;
-			await background(function () {
+			await background(function (tabId) {
+				let tabInfo = Zotero.Connector_Browser.getTabInfo(tabId);
+				tabInfo.uninjectable = false;
+				tabInfo.isPDF = false;
+				delete tabInfo.contentType;
 				Zotero.Connector.ping.restore();
 				Zotero.ItemSaver.saveStandaloneAttachmentToZotero.restore();
-			});
+			}, tab.tabId);
 		});
 		
 		async function openPopup() {
@@ -297,6 +301,151 @@ describe("ProgressWindow", function () {
 					return Zotero.ItemSaver.saveStandaloneAttachmentToZotero.callCount;
 				});
 				assert.equal(saveCount, 1);
+			}
+			finally {
+				await restoreStub();
+			}
+		});
+		
+		it("attaches a PDF to the currently selected item in the popup", async function () {
+			await background(async function (tabId) {
+				Zotero.Connector.selectedItem = {
+					id: 1234,
+					title: 'Selected Parent Item',
+					itemType: 'journalArticle',
+					filesEditable: true
+				};
+				sinon.stub(Zotero.ItemSaver, 'saveAttachmentToZotero').resolves();
+				let tab = await browser.tabs.get(tabId);
+				Zotero.ProgressWindowPopup.attach(tab);
+			}, tab.tabId);
+			try {
+				popupPage = await browser.newPage();
+				await popupPage.goto(getExtensionURL(`progressWindow/progressWindow.html?tabId=${tab.tabId}`));
+				await popupPage.waitForSelector('.ProgressWindow-progressBox .ProgressWindow-item');
+				await popupPage.waitForFunction(
+					() => document.querySelector('.ProgressWindow-headline').textContent.includes('Attaching to')
+				);
+				let headline = await popupPage.$eval('.ProgressWindow-headline', node => node.textContent);
+				assert.include(headline, 'Attaching to');
+				assert.isNull(await popupPage.$('.ProgressWindow-headlineSelect'));
+				let itemsText = await popupPage.$eval('.ProgressWindow-progressBox', node => node.textContent);
+				assert.include(itemsText, 'Selected Parent Item');
+				assert.include(itemsText, await tab.page.title());
+				
+				let attachCall = await background(function () {
+					return Zotero.ItemSaver.saveAttachmentToZotero.firstCall?.args[0];
+				});
+				assert.equal(attachCall.targetItemID, 1234);
+				assert.equal(attachCall.mimeType, 'application/pdf');
+			}
+			finally {
+				await background(function (tabId) {
+					delete Zotero.Connector.selectedItem;
+					Zotero.ItemSaver.saveAttachmentToZotero.restore();
+					Zotero.ProgressWindowPopup.clearSession(tabId);
+				}, tab.tabId);
+			}
+		});
+		
+		it("shows an error in the popup when no valid item is selected", async function () {
+			await background(async function (tabId) {
+				Zotero.Connector.selectedItem = null;
+				sinon.stub(Zotero.ItemSaver, 'saveAttachmentToZotero').resolves();
+				let tab = await browser.tabs.get(tabId);
+				Zotero.ProgressWindowPopup.attach(tab);
+			}, tab.tabId);
+			try {
+				popupPage = await browser.newPage();
+				await popupPage.goto(getExtensionURL(`progressWindow/progressWindow.html?tabId=${tab.tabId}`));
+				await popupPage.waitForSelector('.ProgressWindow-error');
+				let errorText = await popupPage.$eval('.ProgressWindow-error', node => node.textContent);
+				assert.include(errorText, 'No valid item is selected');
+				let attachCount = await background(function () {
+					return Zotero.ItemSaver.saveAttachmentToZotero.callCount;
+				});
+				assert.equal(attachCount, 0);
+			}
+			finally {
+				await background(function (tabId) {
+					delete Zotero.Connector.selectedItem;
+					Zotero.ItemSaver.saveAttachmentToZotero.restore();
+					Zotero.ProgressWindowPopup.clearSession(tabId);
+				}, tab.tabId);
+			}
+		});
+	});
+	
+	describe("Attach snapshot to current item", function () {
+		it("attaches a webpage snapshot to the currently selected item", async function () {
+			let restoreStub = await stubConnectorCallMethod({
+				ping: {
+					response: {
+						selectedItem: {
+							id: 5678,
+							title: 'Target Journal Article',
+							itemType: 'journalArticle',
+							filesEditable: true
+						}
+					}
+				},
+				saveSingleFile: { returnPayload: true }
+			});
+			try {
+				await tab.run(function () {
+					sinon.stub(Zotero.SingleFile, 'retrievePageData').resolves('<html>snapshot</html>');
+				});
+				await background(async function (tabId) {
+					let tab = await browser.tabs.get(tabId);
+					return Zotero.Connector_Browser.attachToCurrentItem(tab, 0);
+				}, tab.tabId);
+				
+				let frameURL = getExtensionURL('progressWindow/progressWindow.html');
+				let frame = await tab.page.waitForFrame(frame => frame.url().startsWith(frameURL));
+				await frame.waitForFunction(
+					() => document.querySelector('.ProgressWindow-headline')?.textContent.includes('Attaching to')
+				);
+				await frame.waitForFunction(
+					() => document.querySelector('.ProgressWindow-progressBox')?.textContent.includes('Target Journal Article')
+				);
+				assert.isNull(await frame.$('.ProgressWindow-headlineSelect'));
+				
+				var payload;
+				for (let i = 0; i < 40 && !payload; i++) {
+					payload = await background(function () {
+						let call = Zotero.Connector.callMethod.args
+							.find(args => (typeof args[0] === 'string' ? args[0] : args[0]?.method) == 'saveSingleFile');
+						return call && call[1];
+					});
+					if (!payload) await delay(50);
+				}
+				assert.ok(payload, "saveSingleFile is called in the client");
+				assert.equal(payload.targetItemID, 5678);
+				assert.equal(payload.snapshotContent, '<html>snapshot</html>');
+			}
+			finally {
+				await tab.run(function () {
+					Zotero.SingleFile.retrievePageData.restore?.();
+				});
+				await restoreStub();
+			}
+		});
+		
+		it("shows an error when no valid item is selected", async function () {
+			let restoreStub = await stubConnectorCallMethod({
+				ping: { response: { selectedItem: null } }
+			});
+			try {
+				await background(async function (tabId) {
+					let tab = await browser.tabs.get(tabId);
+					return Zotero.Connector_Browser.attachToCurrentItem(tab, 0);
+				}, tab.tabId);
+				
+				let frameURL = getExtensionURL('progressWindow/progressWindow.html');
+				let frame = await tab.page.waitForFrame(frame => frame.url().startsWith(frameURL));
+				await frame.waitForSelector('.ProgressWindow-error');
+				let errorText = await frame.$eval('.ProgressWindow-error', node => node.textContent);
+				assert.include(errorText, 'No valid item is selected');
 			}
 			finally {
 				await restoreStub();

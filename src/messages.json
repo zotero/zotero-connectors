@@ -94,6 +94,12 @@
 		"message": "Create $1 Item and Note from Selection",
 		"description": "$1 is the client name (e.g., Zotero)"
 	},
+	"contextMenu_attachPDFToCurrentItem": {
+		"message": "Attach PDF to Current Item"
+	},
+	"contextMenu_attachSnapshotToCurrentItem": {
+		"message": "Attach Snapshot to Current Item"
+	},
 	"confirmImport_title": {
 		"message": "$1 - Confirm Import",
 		"description": "$1 is the client name (e.g., Zotero)"
@@ -149,6 +155,10 @@
 	
 	"progressWindow_savingTo": {
 		"message": "Saving to"
+	},
+	"progressWindow_attachingTo": {
+		"message": "Attaching to $1…",
+		"description": "$1 is the client name (e.g., Zotero)"
 	},
 	"progressWindow_savingToOnlineLibrary": {
 		"message": "Saving to zotero.org"
@@ -234,6 +244,14 @@
 	},
 	"progressWindow_error_collectionNotEditable": {
 		"message": "The currently selected collection is not editable. Please select a different collection in $1.",
+		"description": "$1 is the client name (e.g., Zotero)"
+	},
+	"progressWindow_error_noSelectedItem": {
+		"message": "No valid item is selected in $1. Please select a single regular item and try again.",
+		"description": "$1 is the client name (e.g., Zotero)"
+	},
+	"progressWindow_error_filesNotEditable": {
+		"message": "Files cannot be added to the selected item’s library in $1.",
 		"description": "$1 is the client name (e.g., Zotero)"
 	},
 	"progressWindow_error_clientRequired": {

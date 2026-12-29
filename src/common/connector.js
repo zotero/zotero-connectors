@@ -132,10 +132,24 @@ Zotero.Connector = new function() {
 	}
 	
 	this.ping = async function(payload={}, options={}, tab=null) {
-		let response = await Zotero.Connector.callMethod({method: "ping", ...options}, payload, tab);
-		if (response && 'prefs' in response) {
-			this._processPreferences(response.prefs);
-			this._processTranslatorHash(response.prefs);
+		let response = await Zotero.Connector.callMethod({...options, method: "ping"}, payload, tab);
+		if (response && typeof response == 'object') {
+			let prevCanAttach = !!this.selectedItem?.filesEditable;
+			if ('selectedItem' in response) {
+				this.selectedItem = response.selectedItem;
+			}
+			else {
+				delete this.selectedItem;
+			}
+			if (!!this.selectedItem?.filesEditable !== prevCanAttach) {
+				Zotero.initDeferred.promise.then(() => {
+					Zotero.Connector_Browser?._updateExtensionUI()?.catch?.(() => {});
+				});
+			}
+			if ('prefs' in response) {
+				this._processPreferences(response.prefs);
+				this._processTranslatorHash(response.prefs);
+			}
 		}
 		return response || {};
 	}
@@ -239,7 +253,8 @@ Zotero.Connector = new function() {
 					&& !xhr.getResponseHeader('X-Zotero-Version'))) {
 				if (Zotero.Connector.isOnline !== false) {
 					Zotero.Connector.isOnline = false;
-					Zotero.Connector.onStateChange(Zotero.Connector.clientVersion)
+					delete Zotero.Connector.selectedItem;
+					Zotero.Connector.onStateChange(Zotero.Connector.clientVersion);
 				}
 				throw new Zotero.Connector.CommunicationError('Connector: Zotero is offline');
 			}

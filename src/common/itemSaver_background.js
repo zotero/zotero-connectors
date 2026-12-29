@@ -99,23 +99,29 @@ Zotero.ItemSaver.saveAttachmentToZotero = async function(attachment, sessionID, 
 		arrayBuffer = await this._fetchAttachment(attachment, tab);
 	}
 	
-	let metadata = JSON.stringify({
-		id: attachment.id,
+	let metadata = {
 		url: this._encodeURLForHeader(attachment.url),
 		contentType: attachment.mimeType,
-		parentItemID: attachment.parentItem,
 		title: this._rfc2047Encode(attachment.title),
-	});
-
-	return Zotero.Connector.callMethod({
+	};
+	let options = {
 		method: "saveAttachment",
 		headers: {
-			"Content-Type": `${attachment.mimeType}`,
-			"X-Metadata": metadata
+			"Content-Type": `${attachment.mimeType}`
 		},
-		queryString: `sessionID=${sessionID}`,
 		timeout: 60e3
-	}, arrayBuffer);
+	};
+	if (attachment.targetItemID) {
+		metadata.targetItemID = attachment.targetItemID;
+	}
+	else {
+		metadata.id = attachment.id;
+		metadata.parentItemID = attachment.parentItem;
+		options.queryString = `sessionID=${sessionID}`;
+	}
+	options.headers["X-Metadata"] = JSON.stringify(metadata);
+
+	return Zotero.Connector.callMethod(options, arrayBuffer);
 }
 
 Zotero.ItemSaver.saveStandaloneAttachmentToZotero = async function(attachment, sessionID, tab) {

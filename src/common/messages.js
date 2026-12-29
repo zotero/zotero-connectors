@@ -163,6 +163,9 @@ var MESSAGES = {
 		getClientVersion: {
 			background: {minArgs: 1}
 		},
+		ping: {
+			background: {minArgs: 2}
+		},
 		reportActiveURL: false,
 		getPref: true
 	},

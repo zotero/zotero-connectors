@@ -145,6 +145,9 @@ Zotero.Inject = {
 		Zotero.Messaging.addMessageListener("saveAsWebpage", function(data) {
 			return Zotero.PageSaving.onSaveAsWebpage(data);
 		});
+		Zotero.Messaging.addMessageListener("attachToCurrentItem", function(data) {
+			return Zotero.PageSaving.onAttachToCurrentItem(data);
+		});
 		Zotero.Messaging.addMessageListener('updateSession', (data) => {
 			return Zotero.PageSaving.onUpdateSession(data);
 		})

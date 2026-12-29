@@ -806,9 +806,8 @@ Zotero.Connector_Browser = new function() {
 			return;
 		}
 		
-		// Show the save menu if we have more than one save option to show, which is true in all cases
-		// other than for PDFs with no translator
-		var showSaveMenu = (translators && translators.length) || !isPDF;
+		let showAttach = !!Zotero.Connector.selectedItem?.filesEditable;
+		var showSaveMenu = (translators && translators.length) || !isPDF || showAttach;
 		let unproxiedURL = Zotero.Proxies.proxyToProper(url, true);
 		var showProxyMenu = !isPDF
 			&& Zotero.Proxies.proxies.length > 0
@@ -821,7 +820,7 @@ Zotero.Connector_Browser = new function() {
 			browser.contextMenus.create({
 				id: saveMenuID,
 				title: `${Zotero.getString('general_saveTo', ZOTERO_CONFIG.CLIENT_NAME)}`,
-				contexts: [...buttonContext, 'page', 'selection']
+				contexts: [...buttonContext, 'page', 'selection', ...(isPDF ? ['frame'] : [])]
 			});
 		}
 		
@@ -836,9 +835,9 @@ Zotero.Connector_Browser = new function() {
 		}
 		
 		if (isPDF) {
-			_showPDFContextMenuItem(saveMenuID);
+			_showPDFContextMenuItem(saveMenuID, showAttach);
 		} else {
-			_showWebpageContextMenuItem(saveMenuID);
+			_showWebpageContextMenuItem(saveMenuID, tabInfo, showAttach);
 		}
 		
 		// If unproxied, show "Reload via Proxy" options
@@ -873,8 +872,15 @@ Zotero.Connector_Browser = new function() {
 		"zotero-context-menu-webpage-withoutSnapshot-save": function (info, tab) {
 			Zotero.Connector_Browser.saveAsWebpage(tab, 0);
 		},
+		"zotero-context-menu-webpage-attach-snapshot": function (info, tab) {
+			Zotero.Connector_Browser.attachToCurrentItem(tab, 0);
+		},
 		"zotero-context-menu-pdf-save": function (info, tab) {
 			Zotero.Connector_Browser.saveAsWebpage(tab);
+		},
+		"zotero-context-menu-pdf-attach": function (info, tab) {
+			let tabInfo = Zotero.Connector_Browser.getTabInfo(tab.id);
+			Zotero.Connector_Browser.attachToCurrentItem(tab, tabInfo.frameId, { pdf: true });
 		},
 		"zotero-context-menu-preferences": function () {
 			browser.tabs.create({url: browser.runtime.getURL('preferences/preferences.html')});
@@ -898,6 +904,22 @@ Zotero.Connector_Browser = new function() {
 	
 	async function _handleContextMenuClick(info, tab) {
 		const id = info.menuItemId;
+		// Call openPopup() before any await so Firefox preserves the user gesture
+		if ((id === 'zotero-context-menu-pdf-attach' || id === 'zotero-context-menu-pdf-save')
+				&& tab?.id >= 0
+				&& Zotero.ProgressWindowPopup?.isEnabledForTab(tab)
+				&& typeof browser.action?.openPopup == 'function') {
+			if (id === 'zotero-context-menu-pdf-attach') {
+				Zotero.ProgressWindowPopup.attach(tab);
+			}
+			else {
+				Zotero.ProgressWindowPopup.save(tab);
+			}
+			Promise.resolve(browser.action.openPopup()).catch(e => {
+				Zotero.debug(`Connector_Browser: Failed to open button popup: ${e.message}`);
+			});
+			return;
+		}
 		if (id.startsWith("zotero-context-menu-copy-unproxied")) {
 			// Request permissions before other async actions otherwise
 			// it's not treated like we do it within a gesture
@@ -1052,7 +1074,7 @@ Zotero.Connector_Browser = new function() {
 		});
 	}
 
-	function _showWebpageContextMenuItem(parentID) {
+	function _showWebpageContextMenuItem(parentID, tabInfo, showAttach) {
 		var fns = [];
 		fns.push(() => browser.contextMenus.create({
 			id: "zotero-context-menu-webpage-withSnapshot-save",
@@ -1073,15 +1095,33 @@ Zotero.Connector_Browser = new function() {
 			fns = [fns[1], fns[0]];
 		}
 		fns.forEach((fn) => fn());
+		// SingleFile cannot be injected into CSP-sandboxed pages
+		if (showAttach && !tabInfo.uninjectable) {
+			browser.contextMenus.create({
+				id: "zotero-context-menu-webpage-attach-snapshot",
+				title: Zotero.getString('contextMenu_attachSnapshotToCurrentItem'),
+				parentId: parentID,
+				contexts: ['page', ...buttonContext]
+			});
+		}
 	}
 
-	function _showPDFContextMenuItem(parentID) {
+	function _showPDFContextMenuItem(parentID, showAttach) {
+		let contexts = [...buttonContext, 'page', 'selection', 'frame'];
 		browser.contextMenus.create({
 			id: "zotero-context-menu-pdf-save",
 			title: Zotero.getString('browserAction_savePDF', ZOTERO_CONFIG.CLIENT_NAME),
 			parentId: parentID,
-			contexts: ['all']
+			contexts
 		});
+		if (showAttach) {
+			browser.contextMenus.create({
+				id: "zotero-context-menu-pdf-attach",
+				title: Zotero.getString('contextMenu_attachPDFToCurrentItem'),
+				parentId: parentID,
+				contexts
+			});
+		}
 	}
 
 	function _showProxyContextMenuItems(url) {
@@ -1253,7 +1293,7 @@ Zotero.Connector_Browser = new function() {
 			});
 		}
 		else if (Zotero.ProgressWindowPopup?.isEnabledForTab(tab)) {
-			Zotero.ProgressWindowPopup.save(tab.id);
+			Zotero.ProgressWindowPopup.save(tab);
 		}
 		else {
 			let hasTranslators = !!(tabInfo.translators && tabInfo.translators.length);
@@ -1302,7 +1342,7 @@ Zotero.Connector_Browser = new function() {
 	this.saveAsWebpage = async function(tab, frameId, options={}) {
 		// Share the save with the button popup, so that opening it shows this save
 		if (Zotero.ProgressWindowPopup?.isEnabledForTab(tab)) {
-			return Zotero.ProgressWindowPopup.save(tab.id);
+			return Zotero.ProgressWindowPopup.save(tab);
 		}
 	
 		if (tab.id != -1) {
@@ -1313,6 +1353,13 @@ Zotero.Connector_Browser = new function() {
 			let tab = await getCurrentTab();
 			return Zotero.Messaging.sendMessage("saveAsWebpage", tab.title, tab);
 		}
+	}
+
+	this.attachToCurrentItem = async function(tab, frameId, options={}) {
+		if (Zotero.ProgressWindowPopup?.isEnabledForTab(tab)) {
+			return Zotero.ProgressWindowPopup.attach(tab);
+		}
+		return Zotero.Messaging.sendMessage("attachToCurrentItem", [tab.title, options], tab, frameId);
 	}
 	
 	function _getTranslatorLabel(translator) {
@@ -1428,6 +1475,14 @@ Zotero.Connector_Browser = new function() {
 		Zotero.Connector_Browser.onTabActivated(tab);
 		Zotero.Connector.reportActiveURL(url);
 	})));
+
+	if (browser.windows?.onFocusChanged) {
+		browser.windows.onFocusChanged.addListener(waitForInit(logListenerErrors(function(windowId) {
+			if (windowId !== browser.windows.WINDOW_ID_NONE) {
+				Zotero.Connector.checkIsOnline();
+			}
+		})));
+	}
 	
 	browser.webNavigation.onCommitted.addListener(waitForInit(logListenerErrors(onNavigation)));
 	browser.webNavigation.onDOMContentLoaded.addListener(waitForInit(logListenerErrors(onDOMContentLoaded)))

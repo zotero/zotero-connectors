@@ -213,6 +213,8 @@ var Zotero = global.Zotero = new function() {
 		Zotero.Translators.init();
 		await Zotero.Proxies.init();
 		await this._initDateFormatsJSON();
+		// Discover client capabilities (e.g. Attach to Current Item) without blocking startup
+		Zotero.Connector.checkIsOnline();
 		Zotero.initDeferred.resolve();
 		if (Zotero.GoogleDocs.API.init) {
 			await Zotero.GoogleDocs.API.init();

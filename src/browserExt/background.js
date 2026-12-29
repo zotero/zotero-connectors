@@ -817,7 +817,7 @@ Zotero.Connector_Browser = new function() {
 		var saveMenuID;
 		if (showSaveMenu) {
 			saveMenuID = "zotero-context-menu-save-menu";
-			browser.contextMenus.create({
+			_createContextMenuItem({
 				id: saveMenuID,
 				title: `${Zotero.getString('general_saveTo', ZOTERO_CONFIG.CLIENT_NAME)}`,
 				contexts: [...buttonContext, 'page', 'selection', ...(isPDF ? ['frame'] : [])]
@@ -1053,20 +1053,28 @@ Zotero.Connector_Browser = new function() {
 		});
 	}
 
+	function _createContextMenuItem({ contexts = ['page', ...buttonContext], ...item }) {
+		// Safari needs the page menu for preferences and alternative translators.
+		if (!Zotero.isSafari && !Zotero.Prefs.get('showPageContextMenu')) {
+			contexts = contexts.filter(context => buttonContext.includes(context) || context == 'tab');
+			if (!contexts.length) return;
+		}
+		browser.contextMenus.create({ ...item, contexts });
+	}
+
 	function _showTranslatorContextMenuItem(translators, parentID) {
 		for (var i = 0; i < translators.length; i++) {
-			browser.contextMenus.create({
+			_createContextMenuItem({
 				id: "zotero-context-menu-translator-save-" + i,
 				title: _getTranslatorLabel(translators[i]),
-				parentId: parentID,
-				contexts: ['page', ...buttonContext]
+				parentId: parentID
 			});
 		}
 	}
 
 	function _showNoteContextMenuItems(translators, parentID) {
 		if (translators[0].itemType == "multiple") return;
-		browser.contextMenus.create({
+		_createContextMenuItem({
 			id: "zotero-context-menu-translator-save-with-selection-note",
 			title: Zotero.getString('contextMenu_saveWithNote', ZOTERO_CONFIG.CLIENT_NAME),
 			parentId: parentID,
@@ -1076,17 +1084,15 @@ Zotero.Connector_Browser = new function() {
 
 	function _showWebpageContextMenuItem(parentID, tabInfo, showAttach) {
 		var fns = [];
-		fns.push(() => browser.contextMenus.create({
+		fns.push(() => _createContextMenuItem({
 			id: "zotero-context-menu-webpage-withSnapshot-save",
 			title: Zotero.getString('browserAction_saveWebpageWithSnapshot', ZOTERO_CONFIG.CLIENT_NAME),
-			parentId: parentID,
-			contexts: ['page', ...buttonContext]
+			parentId: parentID
 		}));
-		fns.push(() => browser.contextMenus.create({
+		fns.push(() => _createContextMenuItem({
 			id: "zotero-context-menu-webpage-withoutSnapshot-save",
 			title: Zotero.getString('browserAction_saveWebpageWithoutSnapshot', ZOTERO_CONFIG.CLIENT_NAME),
-			parentId: parentID,
-			contexts: ['page', ...buttonContext]
+			parentId: parentID
 		}));
 		// Swap order if automatic snapshots disabled
 		let withSnapshot = Zotero.Connector.isOnline ? Zotero.Connector.prefs.automaticSnapshots :
@@ -1097,25 +1103,24 @@ Zotero.Connector_Browser = new function() {
 		fns.forEach((fn) => fn());
 		// SingleFile cannot be injected into CSP-sandboxed pages
 		if (showAttach && !tabInfo.uninjectable) {
-			browser.contextMenus.create({
+			_createContextMenuItem({
 				id: "zotero-context-menu-webpage-attach-snapshot",
 				title: Zotero.getString('contextMenu_attachSnapshotToCurrentItem'),
-				parentId: parentID,
-				contexts: ['page', ...buttonContext]
+				parentId: parentID
 			});
 		}
 	}
 
 	function _showPDFContextMenuItem(parentID, showAttach) {
 		let contexts = [...buttonContext, 'page', 'selection', 'frame'];
-		browser.contextMenus.create({
+		_createContextMenuItem({
 			id: "zotero-context-menu-pdf-save",
 			title: Zotero.getString('browserAction_savePDF', ZOTERO_CONFIG.CLIENT_NAME),
 			parentId: parentID,
 			contexts
 		});
 		if (showAttach) {
-			browser.contextMenus.create({
+			_createContextMenuItem({
 				id: "zotero-context-menu-pdf-attach",
 				title: Zotero.getString('contextMenu_attachPDFToCurrentItem'),
 				parentId: parentID,
@@ -1126,36 +1131,31 @@ Zotero.Connector_Browser = new function() {
 
 	function _showProxyContextMenuItems(url) {
 		var parentID = "zotero-context-menu-proxy-reload-menu";
-		browser.contextMenus.create({
+		_createContextMenuItem({
 			id: parentID,
-			title: Zotero.getString("reloadViaProxy"),
-			contexts: ['page', ...buttonContext]
+			title: Zotero.getString("reloadViaProxy")
 		});
 
 		var i = 0;
 		for (let proxy of Zotero.Proxies.proxies) {
 			let name = proxy.toDisplayName();
-			browser.contextMenus.create({
+			_createContextMenuItem({
 				id: `zotero-context-menu-proxy-reload-${i++}`,
 				title: Zotero.getString("reloadVia", name),
-				parentId: parentID,
-				contexts: ['page', ...buttonContext]
+				parentId: parentID
 			});
 		}
 	}
 
 	function _showCopyUnproxiedURLCopyContextMenuItem(url) {
-		// No button context because clipboard API requires the document to be focused
-		// and context-menu on the button moves the focus to browser chrome
-		browser.contextMenus.create({
+		_createContextMenuItem({
 			id: `zotero-context-menu-copy-unproxied-url`,
-			title: Zotero.getString('copyUnproxiedPageURL'),
-			contexts: ['page', ...buttonContext]
+			title: Zotero.getString('copyUnproxiedPageURL')
 		});
 		for (let proxy of Zotero.Proxies.proxies) {
 			let proxyHostname = proxy.toDisplayName();
 			if (url.includes(proxyHostname)) {
-				browser.contextMenus.create({
+				_createContextMenuItem({
 					id: `zotero-context-menu-copy-unproxied-link`,
 					title: Zotero.getString('copyUnproxiedLink'),
 					contexts: ['link'],
@@ -1167,22 +1167,20 @@ Zotero.Connector_Browser = new function() {
 	}
 
 	function _showTabContextMenuItem() {
-		browser.contextMenus.create({
+		_createContextMenuItem({
 			id: "zotero-context-menu-tabs",
 			title: `${Zotero.getString('general_saveTo', ZOTERO_CONFIG.CLIENT_NAME)}`,
 			contexts: ['tab']
 		});
 	}
 	function _showPreferencesContextMenuItem() {
-		browser.contextMenus.create({
+		_createContextMenuItem({
 			type: "separator",
-			id: "zotero-context-menu-pref-separator",
-			contexts: ['page', ...buttonContext]
+			id: "zotero-context-menu-pref-separator"
 		});
-		browser.contextMenus.create({
+		_createContextMenuItem({
 			id: "zotero-context-menu-preferences",
-			title: Zotero.getString('general_preferences'),
-			contexts: ['page', ...buttonContext]
+			title: Zotero.getString('general_preferences')
 		});
 	}
 	

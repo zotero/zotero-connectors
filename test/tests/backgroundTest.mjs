@@ -118,6 +118,43 @@ describe('Connector_Browser', function() {
 		});
 	});
 	
+	describe('#_updateExtensionUI()', function() {
+		it('can hide page menu entries without changing the toolbar menu', async function() {
+			let { enabled, disabled } = await background(async function() {
+				let [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+				tab.url = 'https://example.com/';
+				let sandbox = sinon.createSandbox();
+				try {
+					let get = sandbox.stub(Zotero.Prefs, 'get').callThrough();
+					get.withArgs('firstUse').returns(false);
+					sandbox.stub(Zotero.Connector_Browser, 'getTabInfo').returns({
+						translators: [{ label: 'Test', itemType: 'journalArticle' }]
+					});
+					let create = sandbox.spy(browser.contextMenus, 'create');
+					await Zotero.Connector_Browser._updateExtensionUI(tab);
+					let enabled = create.args.map(([item]) => item);
+					create.resetHistory();
+					get.withArgs('showPageContextMenu').returns(false);
+					await Zotero.Connector_Browser._updateExtensionUI(tab);
+					return { enabled, disabled: create.args.map(([item]) => item) };
+				}
+				finally {
+					sandbox.restore();
+					await Zotero.Connector_Browser._updateExtensionUI();
+				}
+			});
+
+			assert.isTrue(enabled.some(item => item.contexts.includes('page')));
+			assert.isTrue(enabled.some(item => item.contexts.includes('selection')));
+			let toolbar = enabled.filter(item => item.contexts.includes('action'));
+			assert.isNotEmpty(toolbar);
+			assert.deepEqual(disabled.map(item => item.id), toolbar.map(item => item.id));
+			for (let item of disabled) {
+				assert.sameMembers(item.contexts, ['browser_action', 'action']);
+			}
+		});
+	});
+
 	describe('onPDFFrame', function() {
 		it('sets icon to PDF if no translators present', async function () {
 			try {

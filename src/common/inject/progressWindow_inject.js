@@ -51,6 +51,7 @@ if (isTopWindow) {
 	window.Zotero.progressWindowReady = frameReadyDeferred.promise;
 	
 	var currentSessionID;
+	var sessionDone = false;
 	var createdSessions = new Set();
 	var updatingSession;
 	var nextSessionUpdateData;
@@ -97,13 +98,13 @@ if (isTopWindow) {
 	/**
 	 * Get selected collection and collections list from client and update popup
 	 */
-	async function updateFromClient(prefix, retryOnReadOnly = true) {
+	async function updateFromClient(prefix, retryOnReadOnly = true, done = false) {
 		try {
 			var response = await Zotero.Connector.callMethod("getSelectedCollection", { switchToReadableLibrary: true })
 		}
 		catch (e) {
 			// TODO: Shouldn't this be coupled to the actual save process?
-			changeHeadline(Zotero.getString('progressWindow_savingToOnlineLibrary'));
+			changeHeadline(Zotero.getString(done ? 'progressWindow_savedToOnlineLibrary' : 'progressWindow_savingToOnlineLibrary'));
 			return;
 		}
 		
@@ -119,7 +120,7 @@ if (isTopWindow) {
 		// so the currently selected library information is wrong/irrelevant
 		if (response.libraryEditable === false) {
 			if (retryOnReadOnly) {
-				setTimeout(() => updateFromClient(prefix, false), 250);
+				setTimeout(() => updateFromClient(prefix, false, done), 250);
 			}
 			return;
 		}
@@ -138,7 +139,7 @@ if (isTopWindow) {
 		}
 		
 		if (!prefix) {
-			prefix = Zotero.getString('progressWindow_savingTo');
+			prefix = Zotero.getString(done ? 'progressWindow_savedTo' : 'progressWindow_savingTo');
 		}
 		var target = {
 			id,
@@ -434,25 +435,34 @@ if (isTopWindow) {
 		}
 		
 		// Reopening existing popup
+		var reopened = false;
 		if (currentSessionID) {
+			if (currentSessionID == sessionID) {
+				reopened = true;
+			}
 			// If session has changed, reset state before reopening
-			if (currentSessionID != sessionID) {
+			else {
 				resetFrame();
 				// Disable closing on mouseleave until save finishes. (This is disabled initially
 				// but is enabled when a save finishes, so we have to redisable it for a new session.)
 				closeOnLeave = false;
 				lastSuccessfulTarget = null;
+				sessionDone = false;
 			}
 		}
 		currentSessionID = sessionID;
 		
 		await showFrame();
 		
+		let done = reopened && sessionDone;
 		if (readOnly) {
+			if (done && headline == Zotero.getString('progressWindow_attachingTo', ZOTERO_CONFIG.CLIENT_NAME)) {
+				headline = Zotero.getString('progressWindow_attachedTo', ZOTERO_CONFIG.CLIENT_NAME);
+			}
 			changeHeadline(headline);
 		}
 		else {
-			await updateFromClient(headline);
+			await updateFromClient(headline, true, done);
 		}
 		
 		return true;
@@ -491,6 +501,9 @@ if (isTopWindow) {
 	});
 	
 	Zotero.Messaging.addMessageListener("progressWindow.done", async (returnValue) => {
+		if (returnValue[0]) {
+			sessionDone = true;
+		}
 		const isTabFocused = await Zotero.Connector_Browser.isTabFocused();
 		if (!isTabFocused) {
 			// Don't queue hiding the progress bar if the save finished when the tab was not focused,

@@ -157,11 +157,15 @@ Zotero.ProgressWindowPopupView = new function () {
 	 * Show the save target in the headline, with a selector if it can be changed
 	 */
 	async function updateHeadline(session) {
+		let done = session.reopened && session.done && !session.error;
 		if (session.attachToCurrentItem) {
 			shownTarget = null;
 			setReadOnly(true);
 			sendToProgressWindow('changeHeadline', [
-				Zotero.getString('progressWindow_attachingTo', ZOTERO_CONFIG.CLIENT_NAME)
+				Zotero.getString(
+					done ? 'progressWindow_attachedTo' : 'progressWindow_attachingTo',
+					ZOTERO_CONFIG.CLIENT_NAME
+				)
 			]);
 			return;
 		}
@@ -174,12 +178,14 @@ Zotero.ProgressWindowPopupView = new function () {
 		if (session.savedToServer || (!response && !session.done && session.isPDF)) {
 			shownTarget = null;
 			setReadOnly(true);
-			sendToProgressWindow('changeHeadline', [Zotero.getString('progressWindow_savingToOnlineLibrary')]);
+			sendToProgressWindow('changeHeadline', [
+				Zotero.getString(done ? 'progressWindow_savedToOnlineLibrary' : 'progressWindow_savingToOnlineLibrary')
+			]);
 			return;
 		}
 		
 		shownTarget = response?.target || session.target;
-		let headline = Zotero.getString('progressWindow_savingTo');
+		let headline = Zotero.getString(done ? 'progressWindow_savedTo' : 'progressWindow_savingTo');
 		if (!shownTarget || !response?.targets.some(t => t.id == shownTarget.id)) {
 			setReadOnly(true);
 			sendToProgressWindow('changeHeadline', [

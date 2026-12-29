@@ -156,12 +156,22 @@
 	"progressWindow_savingTo": {
 		"message": "Saving to"
 	},
+	"progressWindow_savedTo": {
+		"message": "Saved to"
+	},
 	"progressWindow_attachingTo": {
 		"message": "Attaching to $1…",
 		"description": "$1 is the client name (e.g., Zotero)"
 	},
+	"progressWindow_attachedTo": {
+		"message": "Attached to $1",
+		"description": "$1 is the client name (e.g., Zotero)"
+	},
 	"progressWindow_savingToOnlineLibrary": {
 		"message": "Saving to zotero.org"
+	},
+	"progressWindow_savedToOnlineLibrary": {
+		"message": "Saved to zotero.org"
 	},
 	"progressWindow_saveAsWebpage": {
 		"message": "Save as Webpage"

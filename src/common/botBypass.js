@@ -29,6 +29,21 @@ let BOT_BYPASS_WHITELISTED_DOMAINS = [
 	'ncbi.nlm.nih.gov', // PubMed
 ];
 
+// Pages that a site shows instead of an attachment until the user clicks through,
+// such as by signing in or by choosing to download without an account
+let PAGES_REQUIRING_USER_ACTION = [
+	{ domain: 'ssrn.com', path: '/sol3/data_integrity_notice.cfm' }, // Social Science Research Network sign-up page
+	{ domain: 'ssrn.com', path: '/sol3/papers.cfm' }, // Social Science Research Network landing page for a paper
+];
+
+// We open these pages in a popup window.
+// This is how long (in milliseconds) the user has to click through before we close it.
+// Keep this under 5 minutes, because Chrome can stop a service worker
+// that spends longer than that on one event.
+// Be sure to leave some room in the 5 minutes for the attachment requests
+// made before the popup window opens and after it closes.
+const USER_ACTION_TIMEOUT_MS = 3 * 60e3;
+
 let AMAZON_CAPTCHA_HEADERS = {
 	'x-amzn-waf-action': ['challenge', 'captcha'],
 };
@@ -48,7 +63,7 @@ Zotero.BotBypass.canBotBypass = function(url, xhr) {
 	if (xhr && xhr.status === 404) {
 		return this.BYPASS_TYPE.NONE;
 	}
-	if (this.isUrlWhitelisted(url)) {
+	if (this.isUserActionRequired(xhr) || this.isUrlWhitelisted(url)) {
 		return this.BYPASS_TYPE.FRAME_OR_WINDOW;
 	}
 	return this.BYPASS_TYPE.NONE;
@@ -63,6 +78,17 @@ Zotero.BotBypass.isAmazonCaptchaResponse = function(xhr) {
 		}
 	}
 	return false;
+};
+
+Zotero.BotBypass.isUserActionRequired = function(xhr) {
+	if (!xhr || !xhr.responseURL) return false;
+	return Object.keys(Zotero.Proxies.getPotentialProxies(xhr.responseURL)).some((url) => {
+		const { hostname, pathname } = new URL(url);
+		return PAGES_REQUIRING_USER_ACTION.some(({ domain, path }) => {
+			return (hostname === domain || hostname.endsWith('.' + domain))
+				&& pathname.toLowerCase() === path;
+		});
+	});
 };
 
 Zotero.BotBypass.isUrlWhitelisted = function(url) {
@@ -157,7 +183,11 @@ Zotero.BotBypass.passJSDetectionViaHiddenIframe = async function(url, tab) {
 	}
 };
 
-Zotero.BotBypass.passJSDetectionViaWindowPrompt = async function(url, tab) {
+Zotero.BotBypass.waitForUserActionViaWindow = Zotero.Utilities.Connector.keepServiceWorkerAliveFunction(function(url, tab) {
+	return this.passJSDetectionViaWindowPrompt(url, tab, USER_ACTION_TIMEOUT_MS);
+});
+
+Zotero.BotBypass.passJSDetectionViaWindowPrompt = async function(url, tab, timeoutMs) {
 	Zotero.debug(`Attempting to pass JS bot detection via window prompt for URL: ${url}`);
 	
 	// Get screen dimensions and position
@@ -197,7 +227,7 @@ Zotero.BotBypass.passJSDetectionViaWindowPrompt = async function(url, tab) {
 	
 	try {
 		// Wait for successful PDF URL capture
-		const pdfURL = await Zotero.BrowserAttachmentMonitor.waitForAttachment(window.tabs[0].id, url);
+		const pdfURL = await Zotero.BrowserAttachmentMonitor.waitForAttachment(window.tabs[0].id, url, timeoutMs);
 		Zotero.debug(`Successfully passed JS bot detection for URL: ${url}`);
 		return pdfURL;
 	}

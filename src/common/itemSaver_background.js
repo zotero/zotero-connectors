@@ -218,7 +218,7 @@ Zotero.ItemSaver._createServerAttachmentItem = async function(attachment) {
 	return response.success[0];
 },
 
-Zotero.ItemSaver._fetchAttachment = async function(attachment, tab, attemptBotProtectionBypass=true) {
+Zotero.ItemSaver._fetchAttachment = async function(attachment, tab, { attemptBotProtectionBypass=true }={}) {
 	let options = { responseType: "arraybuffer", timeout: 60000, successCodes: false };
 	let cookies;
 	try {
@@ -274,6 +274,23 @@ Zotero.ItemSaver._fetchAttachment = async function(attachment, tab, attemptBotPr
 		return Zotero.BotBypass.bypassAmazonCaptcha(attachment, options)
 	}
 	
+	if (Zotero.BotBypass.isUserActionRequired(xhr)) {
+		// Open a popup window where the user can click through the page,
+		// such as by signing in or by choosing to download without an account.
+		// Skip the hidden iframe that we try below for other sites, since the user can't click in it.
+		// Point the popup window at the page that the site redirected to (xhr.responseURL),
+		// not at attachment.url, because our popup windows never send a referrer
+		// and some sites redirect attachment requests that don't have one.
+		let downloadURL = await Zotero.BotBypass.waitForUserActionViaWindow(xhr.responseURL, tab);
+		// Keep the original attachment.url, since downloadURL can be a signed URL that expires.
+		// If the site shows the same page again, fail instead of opening another popup window.
+		return this._fetchAttachment(
+			{ ...attachment, url: downloadURL },
+			tab,
+			{ attemptBotProtectionBypass: false }
+		);
+	}
+
 	let originalUrl = attachment.url;
 	try {
 		let pdfURL = await Zotero.BotBypass.passJSDetectionViaHiddenIframe(attachment.url, tab);

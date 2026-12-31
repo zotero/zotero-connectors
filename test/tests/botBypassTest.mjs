@@ -63,6 +63,35 @@ describe('BotBypass', function() {
 		});
 	});
 
+	describe('isUserActionRequired', function() {
+		async function getResults(...responseURLs) {
+			return background(function(responseURLs) {
+				return responseURLs.map(responseURL => Zotero.BotBypass.isUserActionRequired({ responseURL }));
+			}, responseURLs);
+		}
+
+		it('should return true for pages that require user action', async function() {
+			assert.deepEqual(await getResults(
+				'https://papers.ssrn.com/sol3/Data_Integrity_Notice.cfm?abid=1234567&type=1',
+				'https://papers.ssrn.com/sol3/papers.cfm?abstract_id=1234567'
+			), [true, true]);
+		});
+
+		it('should return true for a proxied page', async function() {
+			assert.deepEqual(await getResults(
+				'https://papers-ssrn-com.proxy.uni.edu/sol3/Data_Integrity_Notice.cfm?abid=1234567&type=1'
+			), [true]);
+		});
+
+		it('should return false for other pages', async function() {
+			assert.deepEqual(await getResults(
+				'https://papers.ssrn.com/sol3/Delivery.cfm?abstractid=1234567&mirid=1',
+				'https://notssrn.com/sol3/Data_Integrity_Notice.cfm?abid=1234567&type=1',
+				''
+			), [false, false, false]);
+		});
+	});
+
 	describe('isAmazonCaptchaResponse', function() {
 		it('should return true for Amazon WAF challenge responses', async function() {
 			const result = await background(function() {

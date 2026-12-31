@@ -279,8 +279,8 @@
 	"itemSelector_title": {
 		"message": "Select which items you’d like to add to your library:"
 	},
-	"itemSelector_pattern": {
-		"message": "Pattern"
+	"itemSelector_filter": {
+		"message": "Filter"
 	},
 	"itemSelector_windowTitle": {
 		"message": "$1 Item Selector",

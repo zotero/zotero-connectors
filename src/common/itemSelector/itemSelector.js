@@ -90,6 +90,10 @@ async function load() {
 	// OK on Return, Cancel on Esc
 	window.addEventListener("keydown", function (event) {
 		if (event.keyCode == 13 || event.keyCode == 14) {
+			// Don't close the dialog when Enter is pressed in the filter field
+			if (event.target.id == 'filter') {
+				return;
+			}
 			ok();
 		} else if (event.keyCode == 27) {
 			cancel();
@@ -136,12 +140,13 @@ function setAllCheckStates(state) {
 	setFilter();
 }
 /**
- * Hidden items that do not match `pattern`, except for checked items which are shown with grey text
+ * Hides items whose titles don't contain the filter text, except for checked items, which are shown
+ * with grey text
  */
 function setFilter() {
-	pattern = document.getElementById('pattern').value;
+	let filter = document.getElementById('filter').value.trim().toLowerCase();
 	for(var i in item_divs) {
-		var matched = pattern == "" || items[i].match(pattern) != null;
+		var matched = item_divs[i].textContent.toLowerCase().includes(filter);
 		var isChecked = checkboxes[i].checked;
 		
 		if (matched || isChecked) {
@@ -149,11 +154,11 @@ function setFilter() {
 			if (matched) {
 				item_divs[i].classList.remove('filtered-out');
 			} else {
-				// Item is checked but doesn't match pattern - show with grey text
+				// Item is checked but doesn't match filter - show with grey text
 				item_divs[i].classList.add('filtered-out');
 			}
 		} else {
-			// Item is not checked and doesn't match pattern - hide it
+			// Item is not checked and doesn't match filter - hide it
 			item_divs[i].style.display = "none";
 			item_divs[i].classList.remove('filtered-out');
 		}
@@ -172,7 +177,7 @@ function makeClickHandler(checkbox) {
 }
 
 // "Inline JavaScript will not be executed." Thanks, Google, for this mess.
-document.getElementById("pattern").onkeyup = setFilter;
+document.getElementById("filter").oninput = setFilter;
 document.getElementById("select").onclick = function() { setAllCheckStates(true) };
 document.getElementById("deselect").onclick = function() { setAllCheckStates(false) };
 document.getElementById("ok").onclick = ok;
